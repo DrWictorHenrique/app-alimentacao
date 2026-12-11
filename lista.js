@@ -136,16 +136,47 @@ function desenhar() {
   const comprados = itens.filter((i) => i.comprado);
   const porItem = new Map(pendentes.map((i) => [i.id, ofertasDoItem(i.texto)]));
 
-  // Onde vale ir: redes com mais itens da lista em oferta
+  // Onde vale ir: para cada rede, quantos itens da lista têm oferta lá e em quantos ela tem a melhor oferta
   const redes = new Map();
-  for (const [id, lista] of porItem) for (const rede of new Set(lista.map((o) => o.rede))) {
-    redes.set(rede, [...(redes.get(rede) ?? []), id]);
+  for (const [id, lista] of porItem) {
+    if (!lista.length) continue;
+    const melhorRede = lista[0].rede;
+    for (const rede of new Set(lista.map((o) => o.rede))) {
+      const r = redes.get(rede) ?? { rede, itens: [], melhores: [] };
+      r.itens.push(id);
+      if (rede === melhorRede) r.melhores.push(id);
+      redes.set(rede, r);
+    }
   }
-  const ranking = [...redes.entries()].sort((a, b) => b[1].length - a[1].length);
+  const ranking = [...redes.values()].sort((a, b) =>
+    (b.itens.length * 2 + b.melhores.length) - (a.itens.length * 2 + a.melhores.length));
   const marcaRede = (rede, cls = 'logo-mini') => {
     const logo = logoDaRede(rede);
     return logo ? `<img class="${cls}" referrerpolicy="no-referrer" src="${esc(logo)}" alt="${esc(rede)}" data-nome="${esc(rede)}">` : `<span class="nome-rede">${esc(rede)}</span>`;
   };
+  const nomeItem = (id) => itens.find((i) => i.id === id)?.texto ?? '';
+  const juntar = (lista) => (lista.length > 1 ? `${lista.slice(0, -1).join(', ')} e ${lista.at(-1)}` : lista[0] ?? '');
+
+  let recomendacao = '';
+  if (ranking.length) {
+    const top = ranking[0];
+    const semOferta = pendentes.filter((i) => !porItem.get(i.id).length).length;
+    // Itens em que outra rede tem a melhor oferta e que o mercado escolhido não cobre
+    const segundo = ranking.slice(1).map((r) => ({ ...r, extras: r.itens.filter((id) => !top.itens.includes(id)) }))
+      .sort((a, b) => b.extras.length - a.extras.length)[0];
+    const lojas = ctx.estado.mercados.filter((m) => m.rede === top.rede).map((m) => m.unidade).filter((u) => u && u !== '—');
+    recomendacao = `<section class="cartao recomendacao">
+      <p class="rotulo">Melhor mercado para hoje</p>
+      <div class="vencedor">${marcaRede(top.rede, 'logo-grande')}<span class="nome-vencedor">${esc(top.rede)}</span></div>
+      <p class="motivo">Tem oferta de <b>${top.itens.length} de ${pendentes.length}</b> ${pendentes.length === 1 ? 'item' : 'itens'} da lista${top.melhores.length ? ` e a melhor oferta em ${top.melhores.length}` : ''}: ${esc(juntar(top.itens.map(nomeItem)))}.</p>
+      ${lojas.length ? `<p class="aviso">Lojas cadastradas: ${esc(lojas.join(', '))}</p>` : ''}
+      ${segundo?.extras.length >= 2 ? `<p class="aviso">Se der para passar em outro: ${esc(segundo.rede)} tem oferta de mais ${segundo.extras.length} itens (${esc(juntar(segundo.extras.map(nomeItem)))}).</p>` : ''}
+      ${semOferta ? `<p class="aviso">${semOferta} ${semOferta === 1 ? 'item não tem' : 'itens não têm'} oferta hoje: compre onde for mais prático.</p>` : ''}
+      ${ranking.length > 1 ? `<div class="ranking">${ranking.map((r, n) => `<div class="rede-rank${n === 0 ? ' primeiro' : ''}">${marcaRede(r.rede)}<span>${r.itens.length} ${r.itens.length === 1 ? 'item' : 'itens'}</span></div>`).join('')}</div>` : ''}
+    </section>`;
+  } else if (pendentes.length && ofertas.length) {
+    recomendacao = '<section class="cartao"><p class="aviso">Nenhum item da lista está em oferta hoje: vá ao mercado mais prático.</p></section>';
+  }
 
   if (!itens.length) {
     corpo.innerHTML = `<div class="cartao em-breve"><p class="aviso">Lista vazia. Digite um item acima; se houver oferta dele nos encartes, ela aparece logo abaixo.${ofertas.length ? '' : ' Para ver ofertas, toque em "Buscar ofertas" na aba Ofertas.'}</p></div>`;
@@ -153,10 +184,7 @@ function desenhar() {
   }
 
   corpo.innerHTML = `
-    ${ranking.length ? `<section class="cartao onde-ir">
-      <h2>Onde tem oferta da sua lista</h2>
-      <div class="ranking">${ranking.map(([rede, ids]) => `<div class="rede-rank">${marcaRede(rede)}<span>${ids.length} de ${pendentes.length} ${pendentes.length === 1 ? 'item' : 'itens'}</span></div>`).join('')}</div>
-    </section>` : ''}
+    ${recomendacao}
     <section class="cartao itens-lista">
       ${pendentes.length ? pendentes.map((i) => {
         const lista = porItem.get(i.id);
@@ -200,7 +228,7 @@ function desenhar() {
     };
   });
   $('#limpar')?.addEventListener('click', limparComprados);
-  corpo.querySelectorAll('img.logo-mini, img.logo-micro').forEach((img) => {
+  corpo.querySelectorAll('img.logo-mini, img.logo-micro, img.logo-grande').forEach((img) => {
     img.onerror = () => { const s = document.createElement('span'); s.className = 'nome-rede'; s.textContent = img.dataset.nome; img.replaceWith(s); };
   });
   corpo.querySelectorAll('img.recorte').forEach((img) => {

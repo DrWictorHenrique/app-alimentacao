@@ -235,3 +235,12 @@ nav.abas button { min-width: 0; }
 .titulo-comprados { display: flex; justify-content: space-between; align-items: center; }
 .feito .nome { color: var(--texto-2); text-decoration: line-through; font-weight: 500; }
 .mini.ver-mais { flex-basis: 96px; }
+.recomendacao { background: var(--verde-claro); border-color: #BFDCCB; }
+.recomendacao .rotulo { margin: 0; font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--verde); }
+.recomendacao .vencedor { display: flex; align-items: center; gap: 12px; background: #FFFFFF; border-radius: 12px; padding: 10px 14px; }
+.logo-grande { height: 36px; width: auto; max-width: 150px; object-fit: contain; display: block; }
+.recomendacao .nome-vencedor { font-size: 20px; font-weight: 700; }
+.recomendacao .motivo { margin: 0; font-size: 15px; line-height: 1.4; }
+.rede-rank.primeiro { border: 2px solid var(--verde); }
+.rede-rank:first-child { border: 1px solid var(--borda); }
+.rede-rank.primeiro:first-child { border: 2px solid var(--verde); }
