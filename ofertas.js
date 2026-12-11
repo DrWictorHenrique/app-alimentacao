@@ -6,7 +6,21 @@ export function configurarOfertas(c) { ctx = c; }
 
 const $ = (sel) => document.querySelector(sel);
 let dados = null; // { ofertas, ultimos }
-const filtro = { rede: 'Todas', categoria: 'Todas', ordem: 'destaques' };
+const filtro = { rede: 'Todas', categoria: 'Todas', ordem: 'destaques', busca: '' };
+// Guarda os filtros e a pesquisa: no iPhone o app pode ser recarregado ao voltar do segundo plano
+try { Object.assign(filtro, JSON.parse(localStorage.getItem('ofertas-filtro') ?? '{}')); } catch { /* sem armazenamento */ }
+const guardarFiltro = () => { try { localStorage.setItem('ofertas-filtro', JSON.stringify(filtro)); } catch { /* sem armazenamento */ } };
+
+// Logotipos das redes (os mesmos que o Tiendeo usa); se não carregar, aparece o nome
+const LOGO = 'https://pt-br-media.shopfully.cloud/images/catene/';
+const LOGOS = [
+  ['muffato', LOGO + 'logo_super-muffato_transparent_webp.webp?modified=1719450248'],
+  ['condor', LOGO + 'logo_supermercados-condor_transparent_webp.webp?modified=1719465349'],
+  ['assai', LOGO + 'logo_assai-atacadista_transparent_webp.webp?modified=1743511412'],
+  ['carrefour', LOGO + 'logo_carrefour_transparent_webp.webp?modified=1719447074'],
+  ['festval', LOGO + 'logo_festval_transparent_webp.webp?modified=1719456564'],
+];
+const logoDaRede = (rede) => LOGOS.find(([chave]) => ctx.normalizar(rede).includes(chave))?.[1] ?? null;
 
 // ---------- ícones (sem custo, sem imagem para guardar) ----------
 
@@ -69,11 +83,6 @@ function produtoDaOferta(o) {
   return candidatos.sort((a, b) => b.nome_canonico.length - a.nome_canonico.length || (b.marca ? 1 : 0) - (a.marca ? 1 : 0))[0] ?? null;
 }
 
-// Lojas cadastradas da rede, para dizer onde comprar
-function lojasDaRede(rede) {
-  return ctx.estado.mercados.filter((m) => m.rede === rede).map((m) => m.unidade).filter((u) => u && u !== '—');
-}
-
 // ---------- carregar ----------
 
 async function carregar() {
@@ -123,7 +132,7 @@ export async function telaOfertas() {
   ligarSair();
   try {
     await carregar();
-    desenhar();
+    montar();
   } catch (e) {
     $('#conteudo').innerHTML = `${topo('Encartes válidos hoje', 'Ofertas')}
       <div class="cartao"><p class="erro">${ctx.esc(e.message)}</p></div>`;
@@ -131,17 +140,36 @@ export async function telaOfertas() {
   }
 }
 
-function desenhar() {
+// Topo e campo de pesquisa ficam fixos; só a lista é redesenhada (o teclado não fecha ao digitar)
+function montar() {
   const { esc, topo, ligarSair } = ctx;
-  const todas = dados.ofertas;
-  if (!todas.length) {
+  if (!dados.ofertas.length) {
     $('#conteudo').innerHTML = `${topo('Encartes válidos hoje', 'Ofertas')}
       <div class="cartao em-breve"><p class="aviso">Nenhuma oferta válida. Em Preços → Importar encarte, toque em "Buscar encartes da semana".</p></div>`;
     ligarSair();
     return;
   }
-  const redes = ['Todas', ...new Set(todas.map((o) => o.rede).sort((a, b) => a.localeCompare(b, 'pt-BR')))];
-  const doFiltroRede = todas.filter((o) => filtro.rede === 'Todas' || o.rede === filtro.rede);
+  $('#conteudo').innerHTML = `${topo('Encartes válidos hoje', 'Ofertas')}
+    <input type="search" id="busca-ofertas" class="busca" placeholder="Pesquisar: carne, cerveja, Heineken…" value="${esc(filtro.busca)}" autocomplete="off" enterkeyhint="search">
+    <div id="corpo-ofertas"></div>`;
+  ligarSair();
+  const campo = $('#busca-ofertas');
+  campo.oninput = () => { filtro.busca = campo.value; guardarFiltro(); desenhar(); };
+  campo.onkeydown = (ev) => { if (ev.key === 'Enter') campo.blur(); };
+  desenhar();
+}
+
+function desenhar() {
+  const { esc } = ctx;
+  const todas = dados.ofertas;
+  const palavras = ctx.normalizar(filtro.busca).split(' ').filter(Boolean);
+  const buscadas = todas.filter((o) => {
+    const alvo = ctx.normalizar(`${o.texto_original} ${o.marca ?? ''} ${o.rede} ${o.categoria}`);
+    return palavras.every((w) => alvo.includes(w));
+  });
+  const redes = ['Todas', ...new Set(buscadas.map((o) => o.rede).sort((a, b) => a.localeCompare(b, 'pt-BR')))];
+  if (!redes.includes(filtro.rede)) filtro.rede = 'Todas';
+  const doFiltroRede = buscadas.filter((o) => filtro.rede === 'Todas' || o.rede === filtro.rede);
   const categorias = ['Todas', ...new Set(doFiltroRede.map((o) => o.categoria).sort((a, b) => a.localeCompare(b, 'pt-BR')))];
   if (!categorias.includes(filtro.categoria)) filtro.categoria = 'Todas';
   let lista = doFiltroRede.filter((o) => filtro.categoria === 'Todas' || o.categoria === filtro.categoria);
@@ -159,17 +187,26 @@ function desenhar() {
   const compradas = lista.filter((o) => o.pago).length;
 
   const chips = (nome, valores, atual, rotulo = (v) => v) => `<div class="chips" role="group" aria-label="${nome}">
-    ${valores.map((v) => `<button class="chip" data-filtro="${nome}" data-valor="${esc(v)}" ${v === atual ? 'aria-pressed="true"' : 'aria-pressed="false"'}>${esc(rotulo(v))}</button>`).join('')}</div>`;
+    ${valores.map((v) => `<button class="chip" data-filtro="${nome}" data-valor="${esc(v)}" aria-pressed="${v === atual}">${rotulo(v)}</button>`).join('')}</div>`;
+  const chipRede = (r) => {
+    const logo = r !== 'Todas' && logoDaRede(r);
+    return logo ? `<img class="logo-chip" src="${esc(logo)}" alt="${esc(r)}" data-nome="${esc(r)}">` : esc(r);
+  };
 
-  $('#conteudo').innerHTML = `${topo(`${lista.length} ofertas${compradas ? ` · ${compradas} de produtos que vocês compram` : ''}`, 'Ofertas')}
-    ${chips('rede', redes, filtro.rede)}
-    ${chips('categoria', categorias, filtro.categoria, (c) => (c === 'Todas' ? 'Todas' : `${ICONE_CATEGORIA[c] ?? ''} ${ctx.titulo(c)}`))}
+  $('#corpo-ofertas').innerHTML = `
+    ${chips('rede', redes, filtro.rede, chipRede)}
+    ${chips('categoria', categorias, filtro.categoria, (c) => esc(c === 'Todas' ? 'Todas' : `${ICONE_CATEGORIA[c] ?? ''} ${ctx.titulo(c)}`))}
     ${chips('ordem', ['destaques', 'vence', 'nome'], filtro.ordem, (v) => ({ destaques: 'Destaques', vence: 'Vence antes', nome: 'A–Z' }[v]))}
-    <div class="grade-ofertas">${lista.map(cartaoOferta).join('')}</div>`;
-  ligarSair();
+    <p class="aviso">${lista.length} oferta(s)${compradas ? ` · ${compradas} de produtos que vocês compram` : ''}</p>
+    ${lista.length ? `<div class="grade-ofertas">${lista.map(cartaoOferta).join('')}</div>`
+      : '<div class="cartao"><p class="aviso">Nenhuma oferta encontrada com esses filtros.</p></div>'}`;
 
-  document.querySelectorAll('.chip').forEach((b) => {
-    b.onclick = () => { filtro[b.dataset.filtro] = b.dataset.valor; desenhar(); window.scrollTo(0, 0); };
+  document.querySelectorAll('#corpo-ofertas .chip').forEach((b) => {
+    b.onclick = () => { filtro[b.dataset.filtro] = b.dataset.valor; guardarFiltro(); desenhar(); };
+  });
+  // Logo que não carregar vira o nome da rede
+  document.querySelectorAll('#corpo-ofertas img.logo-chip, #corpo-ofertas img.logo-rede').forEach((img) => {
+    img.onerror = () => { img.replaceWith(document.createTextNode(img.dataset.nome)); };
   });
   document.querySelectorAll('img.recorte').forEach((img) => {
     if (img.complete && img.naturalWidth) recortar(img);
@@ -189,7 +226,7 @@ function cartaoOferta(o) {
   const porUnidade = o.unidades > 1 ? `${o.unidades} un. · ${brl(o.preco / o.unidades)} cada` : '';
   const porBase = o.pb && o.preco_por === 'embalagem' ? `${brl(o.pb.valor)}/${o.pb.base}` : '';
   const sufixo = o.preco_por === 'embalagem' ? '' : `/${o.preco_por}`;
-  const lojas = lojasDaRede(o.rede);
+  const logo = logoDaRede(o.rede);
   const temFoto = o.imagem_url && Array.isArray(o.caixa) && o.caixa.length === 4;
 
   let comparacao = '';
@@ -206,7 +243,7 @@ function cartaoOferta(o) {
       ${o.comparado?.maisBarato ? '<span class="etiqueta">Mais barato</span>' : ''}
     </div>
     <div class="info">
-      <p class="rede">${esc(o.rede)}</p>
+      <p class="rede">${logo ? `<img class="logo-rede" src="${esc(logo)}" alt="${esc(o.rede)}" data-nome="${esc(o.rede)}">` : esc(o.rede)}</p>
       <p class="nome">${esc(nome)}</p>
       <p class="detalhe">${[o.marca && esc(o.marca), tamanho && esc(tamanho)].filter(Boolean).join(' · ')}</p>
       <p class="preco">${brl(o.preco)}<span>${esc(sufixo)}</span></p>
@@ -214,7 +251,7 @@ function cartaoOferta(o) {
       ${porUnidade || porBase ? `<p class="detalhe">${[porUnidade, porBase].filter(Boolean).map(esc).join(' · ')}</p>` : ''}
       ${o.condicao_tipo && o.condicao_tipo !== 'nenhuma' ? `<p class="condicao">${esc(o.condicao || ROTULO_CONDICAO[o.condicao_tipo])}</p>` : ''}
       ${comparacao}
-      <p class="onde">${lojas.length ? `Em todas as lojas, inclusive ${esc(lojas.join(' e '))}` : 'Em todas as lojas da rede'}${o.validade_fim ? ` · até ${ctx.dataBR(o.validade_fim)}` : ''}</p>
+      ${o.validade_fim ? `<p class="onde">Válido até ${ctx.dataBR(o.validade_fim)}</p>` : ''}
     </div>
   </article>`;
 }

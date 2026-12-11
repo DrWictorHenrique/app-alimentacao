@@ -176,3 +176,9 @@ nav.abas svg { width: 24px; height: 24px; }
 .oferta-card .compara.bom { color: var(--verde); font-weight: 600; }
 .oferta-card .onde { font-size: 11px; color: var(--texto-2); margin-top: 4px; }
 nav.abas button { min-width: 0; }
+.busca { width: 100%; min-height: 46px; padding: 10px 14px; border: 1px solid var(--borda); border-radius: 12px; background: #FFFFFF; font-size: 16px; }
+.logo-chip { height: 20px; width: auto; max-width: 96px; object-fit: contain; display: block; }
+.chip:has(.logo-chip) { background: #FFFFFF; }
+.chip[aria-pressed="true"]:has(.logo-chip) { background: #FFFFFF; border: 2px solid var(--verde); }
+.oferta-card .logo-rede { height: 22px; width: auto; max-width: 120px; object-fit: contain; object-position: left center; display: block; }
+#corpo-ofertas { display: flex; flex-direction: column; gap: 12px; }

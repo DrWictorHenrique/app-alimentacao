@@ -1,16 +1,20 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
-import { configurarImportacao, telaLerNota, telaImportarEncarte } from './importar.js?v=4';
-import { configurarOfertas, telaOfertas } from './ofertas.js?v=4';
+import { configurarImportacao, telaLerNota, telaImportarEncarte } from './importar.js?v=5';
+import { configurarOfertas, telaOfertas } from './ofertas.js?v=5';
 
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
+
+// O iPhone pode recarregar o app quando ele volta do segundo plano: aba e pesquisa ficam guardadas aqui
+function lembrar(chave) { try { return JSON.parse(localStorage.getItem('app-' + chave)); } catch { return null; } }
+function guardar(chave, valor) { try { localStorage.setItem('app-' + chave, JSON.stringify(valor)); } catch { /* sem armazenamento */ } }
 
 const estado = {
   sessao: null,
   casaId: null,
   mercados: [],
   produtos: [],
-  aba: 'precos',
+  aba: lembrar('aba') ?? 'precos',
 };
 
 // ---------- utilidades ----------
@@ -158,7 +162,7 @@ function telaPrincipal() {
     </button>`).join('');
   app.innerHTML = `<main id="conteudo"></main><nav class="abas" aria-label="Navegação principal">${nav}</nav>`;
   app.querySelectorAll('nav.abas button').forEach((b) => {
-    b.onclick = () => { estado.aba = b.dataset.aba; telaPrincipal(); };
+    b.onclick = () => { estado.aba = b.dataset.aba; guardar('aba', estado.aba); telaPrincipal(); };
   });
   const telas = { cardapio: telaEmBreve, despensa: telaEmBreve, lista: telaEmBreve, ofertas: telaOfertas, precos: telaPrecos, consulta: telaConsulta };
   telas[estado.aba]();
@@ -337,9 +341,15 @@ function telaConsulta() {
     <div id="resultado"></div>`;
   ligarSair();
 
-  $('#form-consulta').onsubmit = async (ev) => {
+  const form = $('#form-consulta');
+  const salva = lembrar('consulta');
+  if (salva) for (const c of ['produto', 'preco', 'qtd', 'unidade']) if (salva[c] != null) form[c].value = salva[c];
+  form.oninput = () => guardar('consulta', { ...(lembrar('consulta') ?? {}), produto: form.produto.value, preco: form.preco.value, qtd: form.qtd.value, unidade: form.unidade.value, feita: false, escolhido: null });
+
+  form.onsubmit = async (ev) => {
     ev.preventDefault();
     const f = ev.target;
+    guardar('consulta', { produto: f.produto.value, preco: f.preco.value, qtd: f.qtd.value, unidade: f.unidade.value, feita: true, escolhido: ev.reabrir ? (lembrar('consulta')?.escolhido ?? null) : null });
     const res = $('#resultado');
     const achados = buscarProdutos(f.produto.value);
     if (!achados.length) {
@@ -357,8 +367,10 @@ function telaConsulta() {
         tamanho: f.qtd.value ? `${f.qtd.value} ${f.unidade.value}` : null,
       };
     };
-    if (achados.length === 1) {
-      res.innerHTML = await detalheProduto(achados[0], prateleira(achados[0]));
+    const escolhido = ev.reabrir && achados.find((p) => p.id === lembrar('consulta')?.escolhido);
+    if (achados.length === 1 || escolhido) {
+      const p = escolhido || achados[0];
+      res.innerHTML = await detalheProduto(p, prateleira(p));
       return;
     }
     // Vários produtos: comparativo e escolha
@@ -366,11 +378,14 @@ function telaConsulta() {
     res.querySelectorAll('[data-produto]').forEach((b) => {
       b.onclick = async () => {
         const produto = estado.produtos.find((p) => p.id === b.dataset.produto);
+        guardar('consulta', { ...lembrar('consulta'), escolhido: produto.id });
         res.innerHTML = '<div class="cartao"><p class="aviso">Consultando…</p></div>';
         res.innerHTML = await detalheProduto(produto, prateleira(produto));
       };
     });
   };
+  // Volta com a última pesquisa aberta
+  if (salva?.feita && salva.produto) form.onsubmit({ preventDefault() {}, target: form, reabrir: true });
 }
 
 async function detalheProduto(produto, prateleira) {
