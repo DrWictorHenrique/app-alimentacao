@@ -190,7 +190,7 @@ function desenhar() {
     ${valores.map((v) => `<button class="chip" data-filtro="${nome}" data-valor="${esc(v)}" aria-pressed="${v === atual}">${rotulo(v)}</button>`).join('')}</div>`;
   const chipRede = (r) => {
     const logo = r !== 'Todas' && logoDaRede(r);
-    return logo ? `<img class="logo-chip" src="${esc(logo)}" alt="${esc(r)}" data-nome="${esc(r)}">` : esc(r);
+    return logo ? `<img class="logo-chip" referrerpolicy="no-referrer" src="${esc(logo)}" alt="${esc(r)}" data-nome="${esc(r)}">` : esc(r);
   };
 
   $('#corpo-ofertas').innerHTML = `
@@ -243,7 +243,7 @@ function cartaoOferta(o) {
       ${o.comparado?.maisBarato ? '<span class="etiqueta">Mais barato</span>' : ''}
     </div>
     <div class="info">
-      <p class="rede">${logo ? `<img class="logo-rede" src="${esc(logo)}" alt="${esc(o.rede)}" data-nome="${esc(o.rede)}">` : esc(o.rede)}</p>
+      <p class="rede">${logo ? `<img class="logo-rede" referrerpolicy="no-referrer" src="${esc(logo)}" alt="${esc(o.rede)}" data-nome="${esc(o.rede)}">` : esc(o.rede)}</p>
       <p class="nome">${esc(nome)}</p>
       <p class="detalhe">${[o.marca && esc(o.marca), tamanho && esc(tamanho)].filter(Boolean).join(' · ')}</p>
       <p class="preco">${brl(o.preco)}<span>${esc(sufixo)}</span></p>
