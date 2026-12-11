@@ -29,8 +29,26 @@ const hoje = () => {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 };
 const dataBR = (iso) => iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) : '';
-const normalizar = (s) => s.trim().toLowerCase();
-const acharProduto = (nome) => estado.produtos.find((p) => normalizar(p.nome_canonico) === normalizar(nome));
+// Compara sem acento e sem diferença de maiúsculas: "cha" acha "Chá Pronto"
+const normalizar = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+// Mesma regra do banco: "chá pronto" -> "Chá Pronto"; McCain e Coca-Cola ficam como estão
+const MINUSCULAS = ['de', 'da', 'do', 'das', 'dos', 'e', 'com', 'sem', 'em', 'para', 'a', 'o', 'ao'];
+const titulo = (s) => String(s ?? '').trim().split(/\s+/).filter(Boolean).map((w, i) =>
+  (w !== w.toLowerCase() && w !== w.toUpperCase()) ? w
+    : (i > 0 && MINUSCULAS.includes(w.toLowerCase())) ? w.toLowerCase()
+      : w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
+const acharProduto = (nome, marca) => estado.produtos.find((p) =>
+  normalizar(p.nome_canonico) === normalizar(nome) && normalizar(p.marca) === normalizar(marca));
+const nomeProduto = (p) => p ? `${p.nome_canonico}${p.marca ? ' · ' + p.marca : ''}` : '';
+// Busca por parte do nome ou da marca, com todas as palavras digitadas
+const buscarProdutos = (termo) => {
+  const palavras = normalizar(termo).split(' ').filter(Boolean);
+  if (!palavras.length) return [];
+  return estado.produtos.filter((p) => {
+    const alvo = normalizar(`${p.nome_canonico} ${p.marca ?? ''}`);
+    return palavras.every((w) => alvo.includes(w));
+  });
+};
 const nomeMercado = (id) => estado.mercados.find((m) => m.id === id)?.rede ?? 'Mercado';
 
 // Converte a quantidade digitada para a unidade base do produto
@@ -76,7 +94,7 @@ async function carregarMercados() {
 }
 
 async function carregarProdutos() {
-  const r = await sb.from('produto').select('id, nome_canonico, unidade_base, categoria').order('nome_canonico');
+  const r = await sb.from('produto').select('id, nome_canonico, marca, unidade_base, categoria').order('nome_canonico');
   if (r.error) throw r.error;
   estado.produtos = r.data;
 }
@@ -152,7 +170,8 @@ function telaEmBreve() {
 // ---------- aba Preços: registrar preço pago ----------
 
 async function telaPrecos() {
-  const opcoesProdutos = estado.produtos.map((p) => `<option value="${esc(p.nome_canonico)}"></option>`).join('');
+  const opcoesProdutos = [...new Set(estado.produtos.map((p) => p.nome_canonico))].map((n) => `<option value="${esc(n)}"></option>`).join('');
+  const opcoesMarcas = [...new Set(estado.produtos.map((p) => p.marca).filter(Boolean))].map((m) => `<option value="${esc(m)}"></option>`).join('');
   const opcoesMercados = estado.mercados.map((m) => `<option value="${m.id}">${esc(m.rede)} · ${esc(m.unidade)}</option>`).join('');
   $('#conteudo').innerHTML = `${topo('Registre o preço que vocês pagaram', 'Preços')}
     <div class="acoes">
@@ -160,8 +179,12 @@ async function telaPrecos() {
       <button class="botao secundario" id="ir-encarte">Importar encarte</button>
     </div>
     <form class="cartao" id="form-preco" autocomplete="off">
-      <label>Produto<input name="produto" list="lista-produtos" placeholder="Ex.: cebola" required></label>
+      <div class="duas">
+        <label>Produto<input name="produto" list="lista-produtos" placeholder="Ex.: cerveja" required></label>
+        <label>Marca<input name="marca" list="lista-marcas" placeholder="Ex.: Heineken"></label>
+      </div>
       <datalist id="lista-produtos">${opcoesProdutos}</datalist>
+      <datalist id="lista-marcas">${opcoesMarcas}</datalist>
       <div class="duas" id="novo-produto" hidden>
         <label>Medida do produto<select name="base">
           <option value="kg">Peso (kg)</option><option value="L">Volume (L)</option><option value="un">Unidade</option>
@@ -186,11 +209,13 @@ async function telaPrecos() {
   $('#ir-encarte').onclick = telaImportarEncarte;
 
   const f = $('#form-preco');
-  const baseAtual = () => acharProduto(f.produto.value)?.unidade_base ?? f.base.value;
+  const baseAtual = () => acharProduto(f.produto.value, f.marca.value)?.unidade_base
+    ?? estado.produtos.find((p) => normalizar(p.nome_canonico) === normalizar(f.produto.value))?.unidade_base
+    ?? f.base.value;
 
   const atualizar = () => {
     const nome = f.produto.value.trim();
-    const novo = nome !== '' && !acharProduto(nome);
+    const novo = nome !== '' && !acharProduto(nome, f.marca.value);
     $('#novo-produto').hidden = !novo;
     $('#aviso-novo').hidden = !novo;
     const base = baseAtual();
@@ -223,11 +248,11 @@ async function telaPrecos() {
     }
     botao.disabled = true;
     try {
-      let produto = acharProduto(nome);
+      let produto = acharProduto(nome, f.marca.value);
       if (!produto) {
         const r = await sb.from('produto')
-          .insert({ casa_id: estado.casaId, nome_canonico: nome, unidade_base: base, categoria: f.categoria.value.trim() || null })
-          .select('id, nome_canonico, unidade_base, categoria').single();
+          .insert({ casa_id: estado.casaId, nome_canonico: nome, marca: f.marca.value.trim() || null, unidade_base: base, categoria: f.categoria.value.trim() || null })
+          .select('id, nome_canonico, marca, unidade_base, categoria').single();
         if (r.error) throw r.error;
         produto = r.data;
         await carregarProdutos();
@@ -245,7 +270,7 @@ async function telaPrecos() {
       const mercadoEscolhido = f.mercado.value;
       await telaPrecos();
       $('#form-preco').mercado.value = mercadoEscolhido;
-      $('#calculo').textContent = `${nome} salvo.`;
+      $('#calculo').textContent = `${nomeProduto(produto)} salvo.`;
     } catch (e) {
       erro.textContent = 'Não foi possível salvar: ' + e.message;
       erro.hidden = false;
@@ -258,7 +283,7 @@ async function telaPrecos() {
 
 async function listarUltimos() {
   const r = await sb.from('preco')
-    .select('id, data_preco, preco_pago, conteudo, preco_normalizado, mercado_id, produto(nome_canonico, unidade_base)')
+    .select('id, data_preco, preco_pago, conteudo, preco_normalizado, mercado_id, produto(nome_canonico, marca, unidade_base)')
     .order('criado_em', { ascending: false })
     .limit(20);
   const ul = $('#ultimos');
@@ -267,7 +292,7 @@ async function listarUltimos() {
   if (r.data.length === 0) { ul.innerHTML = '<li class="aviso">Nenhum preço registrado ainda.</li>'; return; }
   ul.innerHTML = r.data.map((p) => `
     <li>
-      <div><div class="nome">${esc(p.produto?.nome_canonico)}</div>
+      <div><div class="nome">${esc(nomeProduto(p.produto))}</div>
         <div class="detalhe">${esc(nomeMercado(p.mercado_id))} · ${dataBR(p.data_preco)} · ${brl(p.preco_pago)}</div></div>
       <div><div class="valor">${brl(p.preco_normalizado)}/${esc(p.produto?.unidade_base)}</div>
         <button class="excluir" data-id="${p.id}">Excluir</button></div>
@@ -284,11 +309,9 @@ async function listarUltimos() {
 // ---------- aba Consulta: está barato? ----------
 
 function telaConsulta() {
-  const opcoesProdutos = estado.produtos.map((p) => `<option value="${esc(p.nome_canonico)}"></option>`).join('');
   $('#conteudo').innerHTML = `${topo('Está barato ou caro?', 'Consulta no mercado')}
     <form class="cartao" id="form-consulta" autocomplete="off">
-      <label>Produto<input name="produto" list="lista-produtos" placeholder="Ex.: cebola" required></label>
-      <datalist id="lista-produtos">${opcoesProdutos}</datalist>
+      <label>Produto ou marca<input name="produto" placeholder="Ex.: cerveja, heineken, chá" required></label>
       <div class="duas">
         <label>Preço na prateleira (R$)<input name="preco" inputmode="decimal" placeholder="opcional"></label>
         <label>Quantidade<span class="qtd"><input name="qtd" inputmode="decimal" placeholder="1">
@@ -303,34 +326,76 @@ function telaConsulta() {
     ev.preventDefault();
     const f = ev.target;
     const res = $('#resultado');
-    const produto = acharProduto(f.produto.value);
-    if (!produto) {
-      res.innerHTML = '<div class="cartao"><p class="aviso">Esse produto ainda não tem preço registrado.</p></div>';
+    const achados = buscarProdutos(f.produto.value);
+    if (!achados.length) {
+      res.innerHTML = '<div class="cartao"><p class="aviso">Nenhum produto com esse nome ainda. Ele aparece aqui depois do primeiro preço registrado.</p></div>' + await cartaoOfertasPorNome(f.produto.value);
       return;
     }
     res.innerHTML = '<div class="cartao"><p class="aviso">Consultando…</p></div>';
-    const [est, ult] = await Promise.all([
-      sb.from('preco_estatistica_90d').select('*').eq('produto_id', produto.id).maybeSingle(),
-      sb.from('ultimo_preco_por_mercado').select('*').eq('produto_id', produto.id),
-    ]);
-    if (est.error || ult.error) {
-      res.innerHTML = `<div class="cartao"><p class="erro">${esc((est.error || ult.error).message)}</p></div>`;
+    const prateleira = (produto) => {
+      if (!f.preco.value) return null;
+      const qtd = f.qtd.value ? converter(numero(f.qtd.value), f.unidade.value, produto.unidade_base) : 1;
+      return numero(f.preco.value) / qtd;
+    };
+    if (achados.length === 1) {
+      res.innerHTML = await detalheProduto(achados[0], prateleira(achados[0]));
       return;
     }
-    const base = produto.unidade_base;
-    const qtd = f.qtd.value ? converter(numero(f.qtd.value), f.unidade.value, base) : 1;
-    const precoPrateleira = f.preco.value ? numero(f.preco.value) / qtd : null;
-    res.innerHTML = cartaoVeredito(produto, est.data, precoPrateleira) + cartaoMercados(base, ult.data) + await cartaoOfertas(produto);
+    // Vários produtos: comparativo e escolha
+    res.innerHTML = await cartaoComparativo(achados, 'Encontrei ' + achados.length + ' produtos');
+    res.querySelectorAll('[data-produto]').forEach((b) => {
+      b.onclick = async () => {
+        const produto = estado.produtos.find((p) => p.id === b.dataset.produto);
+        res.innerHTML = '<div class="cartao"><p class="aviso">Consultando…</p></div>';
+        res.innerHTML = await detalheProduto(produto, prateleira(produto));
+      };
+    });
   };
+}
+
+async function detalheProduto(produto, prateleira) {
+  const [est, ult] = await Promise.all([
+    sb.from('preco_estatistica_90d').select('*').eq('produto_id', produto.id).maybeSingle(),
+    sb.from('ultimo_preco_por_mercado').select('*').eq('produto_id', produto.id),
+  ]);
+  if (est.error || ult.error) return `<div class="cartao"><p class="erro">${esc((est.error || ult.error).message)}</p></div>`;
+  const outras = estado.produtos.filter((p) => p.id !== produto.id && normalizar(p.nome_canonico) === normalizar(produto.nome_canonico));
+  return cartaoVeredito(produto, est.data, prateleira)
+    + cartaoMercados(produto.unidade_base, ult.data)
+    + (outras.length ? await cartaoComparativo([produto, ...outras], `Outras marcas de ${produto.nome_canonico}`, produto.id) : '')
+    + await cartaoOfertasPorNome(produto.nome_canonico, produto);
+}
+
+// Melhor último preço de cada produto (por kg, L ou un), do mais barato para o mais caro
+async function cartaoComparativo(produtos, tituloCartao, destaqueId) {
+  const r = await sb.from('ultimo_preco_por_mercado').select('produto_id, mercado_id, preco_normalizado, data_preco')
+    .in('produto_id', produtos.map((p) => p.id));
+  const melhor = new Map();
+  for (const l of r.data ?? []) {
+    const atual = melhor.get(l.produto_id);
+    if (!atual || Number(l.preco_normalizado) < Number(atual.preco_normalizado)) melhor.set(l.produto_id, l);
+  }
+  const linhas = produtos
+    .map((p) => ({ p, l: melhor.get(p.id) }))
+    .sort((a, b) => (a.l ? Number(a.l.preco_normalizado) : Infinity) - (b.l ? Number(b.l.preco_normalizado) : Infinity));
+  return `<section class="cartao"><h2>${esc(tituloCartao)}</h2><ul class="lista">
+    ${linhas.map(({ p, l }) => `<li>
+      <div><div class="nome">${esc(nomeProduto(p))}${p.id === destaqueId ? ' (este)' : ''}</div>
+        <div class="detalhe">${l ? `${esc(nomeMercado(l.mercado_id))} · ${dataBR(l.data_preco)}` : 'sem preço ainda'}</div></div>
+      <div class="valor">${l ? `${brl(l.preco_normalizado)}/${esc(p.unidade_base)}` : ''}
+        ${destaqueId === undefined ? `<button class="link" data-produto="${p.id}">Ver</button>` : ''}</div>
+    </li>`).join('')}
+  </ul></section>`;
 }
 
 function cartaoVeredito(produto, e, prateleira) {
   const base = produto.unidade_base;
-  if (!e) return '<div class="cartao"><p class="aviso">Sem preços nos últimos 90 dias.</p></div>';
+  const nome = esc(nomeProduto(produto));
+  if (!e) return `<div class="cartao"><h2>${nome}</h2><p class="aviso">Sem preços nos últimos 90 dias.</p></div>`;
   const menor = Number(e.menor), maior = Number(e.maior), media = Number(e.media);
   const legenda = `<div class="legenda"><span>Menor ${brl(menor)}</span><span>Média ${brl(media)}</span><span>Maior ${brl(maior)}</span></div>`;
   if (e.registros < 3) {
-    return `<div class="cartao"><h2>${esc(produto.nome_canonico)}</h2>
+    return `<div class="cartao"><h2>${nome} · por ${esc(base)}</h2>
       <p class="aviso">Só ${e.registros} registro(s) nos últimos 90 dias. Com 3 ou mais, o app passa a classificar o preço.</p>${legenda}</div>`;
   }
   const amplitude = maior - menor || 1;
@@ -344,7 +409,7 @@ function cartaoVeredito(produto, e, prateleira) {
     ponto = `<div class="ponto" style="left:${pos(prateleira)}%"></div>`;
   }
   return `<div class="cartao">
-    <div class="topo"><h2>${esc(produto.nome_canonico)} · por ${esc(base)}</h2>${selo}</div>
+    <div class="topo"><h2>${nome} · por ${esc(base)}</h2>${selo}</div>
     ${destaque}
     <div class="faixa"><div class="media" style="left:${pos(media)}%"></div>${ponto}</div>${legenda}
     <p class="aviso">Comparado com ${e.registros} preços pagos nos últimos 90 dias.</p>
@@ -361,25 +426,29 @@ function cartaoMercados(base, linhas) {
   </ul></section>`;
 }
 
-// ---------- ofertas vigentes na consulta ----------
-
-async function cartaoOfertas(produto) {
+// Ofertas válidas hoje: as ligadas ao produto e as de mesmo nome em qualquer marca
+async function cartaoOfertasPorNome(nome, produto) {
+  const termo = String(nome ?? '').replace(/[%,()*]/g, ' ').trim();
+  if (!termo) return '';
+  const filtro = produto ? `produto_id.eq.${produto.id},texto_original.ilike.*${termo}*` : `texto_original.ilike.*${termo}*`;
   const r = await sb.from('oferta_vigente')
-    .select('preco, preco_normalizado, preco_por, condicao_tipo, mercado_id, validade_fim, marca')
-    .eq('produto_id', produto.id)
-    .order('preco_normalizado', { ascending: true })
-    .limit(5);
+    .select('texto_original, marca, preco, preco_normalizado, preco_por, conteudo_unidade, condicao_tipo, mercado_id, validade_fim')
+    .or(filtro)
+    .order('preco_normalizado', { ascending: true, nullsFirst: false })
+    .limit(8);
   if (r.error || !r.data.length) return '';
   const rotulo = { cliente_mercado: ' · cliente do mercado', ativar_app: ' · ativar no app', leve_pague: ' · leve/pague' };
   return `<section class="cartao destaque"><h2>Em oferta agora</h2><ul class="lista">
-    ${r.data.map((o) => `<li><div><div class="nome">${esc(nomeMercado(o.mercado_id))}</div>
-      <div class="detalhe">${esc(o.marca ?? '')} · até ${dataBR(o.validade_fim)}${rotulo[o.condicao_tipo] ?? ''}</div></div>
-      <div class="valor">${o.preco_normalizado ? brl(o.preco_normalizado) + '/' + esc(produto.unidade_base) : brl(o.preco)}</div></li>`).join('')}
+    ${r.data.map((o) => `<li><div><div class="nome">${esc(titulo(o.texto_original))}${o.marca ? ' · ' + esc(o.marca) : ''}</div>
+      <div class="detalhe">${esc(nomeMercado(o.mercado_id))} · até ${dataBR(o.validade_fim)}${rotulo[o.condicao_tipo] ?? ''}</div></div>
+      <div class="valor">${brl(o.preco)}${o.preco_por === 'embalagem' ? '' : '/' + esc(o.preco_por)}
+        ${o.preco_por === 'embalagem' && o.preco_normalizado ? `<div class="detalhe">${brl(o.preco_normalizado)}/${{ g: 'kg', kg: 'kg', ml: 'L', L: 'L', un: 'un' }[o.conteudo_unidade] ?? ''}</div>` : ''}</div></li>`).join('')}
   </ul></section>`;
 }
 
 configurarImportacao({
   sb, estado, esc, brl, numero, topo, ligarSair, telaPrecos, acharProduto, carregarProdutos, carregarMercados,
+  normalizar, titulo, nomeProduto,
 });
 
 // ---------- modo offline básico ----------

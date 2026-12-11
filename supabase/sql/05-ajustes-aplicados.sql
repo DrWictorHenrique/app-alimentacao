@@ -13,3 +13,38 @@ revoke execute on function public.rls_auto_enable() from public, anon, authentic
 alter table public.produto_alias add column if not exists conteudo_por_unidade numeric(10, 4);
 create unique index if not exists produto_alias_texto_mercado_unico
   on public.produto_alias (casa_id, mercado_id, texto_original) where codigo_mercado is null;
+
+-- Marca separada do produto e nomes com iniciais maiúsculas (formatados pelo próprio banco)
+alter table public.produto add column if not exists marca text;
+alter table public.produto drop constraint if exists produto_casa_id_nome_canonico_key;
+create unique index if not exists produto_nome_marca_unico
+  on public.produto (casa_id, lower(nome_canonico), lower(coalesce(marca, '')));
+
+create or replace function private.titulo(t text) returns text
+language sql immutable set search_path = '' as $$
+  select string_agg(
+    case
+      when w <> lower(w) and w <> upper(w) then w
+      when i > 1 and lower(w) in ('de', 'da', 'do', 'das', 'dos', 'e', 'com', 'sem', 'em', 'para', 'a', 'o', 'ao') then lower(w)
+      else upper(left(w, 1)) || lower(substr(w, 2))
+    end, ' ' order by i)
+  from unnest(regexp_split_to_array(btrim(regexp_replace(coalesce(t, ''), '\s+', ' ', 'g')), ' ')) with ordinality as x(w, i)
+  where w <> ''
+$$;
+
+create or replace function private.formatar_produto() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  new.nome_canonico := private.titulo(new.nome_canonico);
+  new.marca := nullif(private.titulo(new.marca), '');
+  return new;
+end
+$$;
+
+drop trigger if exists produto_formatar on public.produto;
+create trigger produto_formatar before insert or update on public.produto
+  for each row execute function private.formatar_produto();
+
+grant execute on function private.titulo(text) to authenticated;
+grant execute on function private.formatar_produto() to authenticated;
+revoke execute on function private.titulo(text), private.formatar_produto() from public, anon;

@@ -73,7 +73,8 @@ const ESQUEMA = {
     type: 'OBJECT',
     properties: {
       n: { type: 'INTEGER' },
-      nome_canonico: { type: 'STRING', description: 'nome genérico curto em minúsculas, sem marca, ex.: cerveja, bacon, chá pronto' },
+      nome_canonico: { type: 'STRING', description: 'nome genérico curto, sem marca, ex.: cerveja, bacon, chá pronto' },
+      marca: { type: 'STRING', nullable: true, description: 'marca por extenso, ex.: Heineken, Stella Artois, Lipton; nulo se não houver marca' },
       categoria: { type: 'STRING', enum: ['hortifruti', 'carnes', 'frios e laticínios', 'mercearia', 'padaria', 'congelados', 'bebidas', 'bebidas alcoólicas', 'higiene', 'limpeza', 'utilidades', 'outros'] },
       unidade_base: { type: 'STRING', enum: ['kg', 'L', 'un'] },
       conteudo_por_unidade: { type: 'NUMBER', description: 'conteúdo de UMA unidade vendida, na unidade_base' },
@@ -87,10 +88,11 @@ async function sugerirProdutos(itens, existentes) {
   if (!itens.length || !CHAVE_IA) return [];
   const texto = [
     'Itens de uma nota fiscal de supermercado em Curitiba, com a descrição abreviada do caixa.',
-    'Para cada item, diga o produto genérico (sem marca), a categoria, a unidade de comparação e o conteúdo de UMA unidade vendida.',
+    'Para cada item, diga o produto genérico (sem marca), a marca, a categoria, a unidade de comparação e o conteúdo de UMA unidade vendida.',
+    'A marca vem abreviada na descrição: escreva-a por extenso (ex.: "CERV STELL ART" = Stella Artois; "CHA LIPTON" = Lipton; "BACON PERDIGAO" = Perdigão). Hortifrúti e itens sem marca: marca nula.',
     'Regras: item vendido em KG tem unidade_base "kg" e conteudo_por_unidade 1. "350ML" = 0.35 L; "1 5L" ou "1,5L" = 1.5 L; "240G" = 0.24 kg.',
     'Sem peso ou volume na descrição (ex.: kit, utensílio, dúzia de ovos sem indicação), use unidade_base "un" e conteudo_por_unidade 1, ou a contagem se aparecer (ex.: "C/12" = 12).',
-    'Se um destes produtos que a casa já usa servir, use exatamente o mesmo nome: ' + (existentes.join(', ') || 'nenhum ainda') + '.',
+    'Produtos que a casa já usa (nome · marca); se o item for um deles, repita exatamente o mesmo nome e a mesma marca: ' + (existentes.join('; ') || 'nenhum ainda') + '.',
     'Itens: ' + JSON.stringify(itens.map((i) => ({ n: i.n, descricao: i.descricao, unidade_venda: i.unidade }))),
   ].join('\n');
   let ultimoErro = '';
@@ -138,7 +140,7 @@ Deno.serve(async (req) => {
 
     // Produtos já conhecidos: pelo código daquele mercado, depois pelo texto
     const aliases = await rest(auth, 'produto_alias?select=produto_id,texto_original,codigo_mercado,mercado_id,conteudo_por_unidade');
-    const produtos = await rest(auth, 'produto?select=id,nome_canonico,unidade_base,categoria');
+    const produtos = await rest(auth, 'produto?select=id,nome_canonico,marca,unidade_base,categoria');
     const porId = new Map(produtos.map((p) => [p.id, p]));
     const itens = nota.itens.map((item) => {
       const alias =
@@ -149,7 +151,7 @@ Deno.serve(async (req) => {
     });
 
     const desconhecidos = itens.filter((i) => !i.produto);
-    const sugestoes = await sugerirProdutos(desconhecidos, produtos.map((p) => p.nome_canonico));
+    const sugestoes = await sugerirProdutos(desconhecidos, produtos.map((p) => `${p.nome_canonico} · ${p.marca ?? 'sem marca'}`));
     for (const s of sugestoes) {
       const item = itens.find((i) => i.n === s.n);
       if (item && !item.produto) item.sugestao = s;

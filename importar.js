@@ -194,7 +194,8 @@ function telaConferirNota(d) {
   const itensHtml = d.itens.map((item, i) => {
     const s = item.sugestao ?? {};
     const conhecido = !!item.produto;
-    const nome = item.produto?.nome_canonico ?? s.nome_canonico ?? '';
+    const nome = item.produto?.nome_canonico ?? ctx.titulo(s.nome_canonico ?? '');
+    const marca = item.produto ? (item.produto.marca ?? '') : (s.marca ?? '');
     const base = item.produto?.unidade_base ?? s.unidade_base ?? (item.unidade === 'KG' ? 'kg' : 'un');
     const porKg = item.unidade === 'KG';
     const conteudo = porKg ? 1 : (item.conteudo_por_unidade ?? s.conteudo_por_unidade ?? 1);
@@ -209,6 +210,7 @@ function telaConferirNota(d) {
         <p class="detalhe">${String(item.quantidade).replace('.', ',')} ${esc(item.unidade)} × ${brl(item.valor_unitario)}${conhecido ? ' · produto já conhecido' : ''}</p>
         <div class="campos" ${acompanhar ? '' : 'hidden'}>
           <label>Produto<input data-campo="nome" list="lista-produtos" value="${esc(nome)}"></label>
+          <label>Marca<input data-campo="marca" list="lista-marcas" value="${esc(marca)}"></label>
           <label>Medida<select data-campo="base" ${conhecido ? 'disabled' : ''}>
             ${['kg', 'L', 'un'].map((b) => `<option ${b === base ? 'selected' : ''}>${b}</option>`).join('')}</select></label>
           <label>${porKg ? 'Vendido por kg' : 'Conteúdo de 1 un.'}<input data-campo="conteudo" inputmode="decimal" value="${String(conteudo).replace('.', ',')}" ${porKg ? 'disabled' : ''}></label>
@@ -240,7 +242,8 @@ function telaConferirNota(d) {
     </section>` : ''}
     <section class="cartao">
       <h2>Itens · marque os que entram no histórico de preços</h2>
-      <datalist id="lista-produtos">${estado.produtos.map((p) => `<option value="${esc(p.nome_canonico)}"></option>`).join('')}</datalist>
+      <datalist id="lista-produtos">${[...new Set(estado.produtos.map((p) => p.nome_canonico))].map((n) => `<option value="${esc(n)}"></option>`).join('')}</datalist>
+      <datalist id="lista-marcas">${[...new Set(estado.produtos.map((p) => p.marca).filter(Boolean))].map((m) => `<option value="${esc(m)}"></option>`).join('')}</datalist>
       ${itensHtml}
     </section>
     <p class="erro" id="erro" hidden></p>
@@ -270,6 +273,7 @@ function lerItem(el) {
     item,
     acompanhar: campo('acompanhar').checked,
     nome: campo('nome').value.trim(),
+    marca: campo('marca').value.trim(),
     base: campo('base').value,
     porUnidade,
     desconto,
@@ -284,7 +288,7 @@ function atualizarItem(el) {
   el.querySelector('.campos').hidden = !v.acompanhar;
   const calc = el.querySelector('[data-calc]');
   calc.textContent = v.acompanhar && v.conteudoTotal > 0 && v.nome
-    ? `= ${brl(v.pago / v.conteudoTotal)} por ${v.base}${v.desconto ? ` (com ${brl(v.desconto)} de desconto)` : ''}`
+    ? `${ctx.titulo(v.nome)}${v.marca ? ' · ' + v.marca : ''} = ${brl(v.pago / v.conteudoTotal)} por ${v.base}${v.desconto ? ` (com ${brl(v.desconto)} de desconto)` : ''}`
     : '';
   const resumo = $('#resumo-desconto');
   if (resumo) {
@@ -356,14 +360,19 @@ async function salvarNota() {
     // 3. Produtos, apelidos e preços
     const precos = [];
     for (const v of itens) {
-      let produto = acharProduto(v.nome);
+      // Produto já reconhecido pela nota e não alterado na conferência: usa o mesmo
+      const conhecido = v.item.produto;
+      const inalterado = conhecido && ctx.normalizar(conhecido.nome_canonico) === ctx.normalizar(v.nome)
+        && ctx.normalizar(conhecido.marca) === ctx.normalizar(v.marca);
+      let produto = inalterado ? conhecido : acharProduto(v.nome, v.marca);
       if (!produto) {
         const r = await sb.from('produto').insert({
           casa_id: estado.casaId,
-          nome_canonico: v.nome.toLowerCase(),
+          nome_canonico: v.nome,
+          marca: v.marca || null,
           unidade_base: v.base,
           categoria: v.item.sugestao?.categoria ?? null,
-        }).select('id, nome_canonico, unidade_base, categoria').single();
+        }).select('id, nome_canonico, marca, unidade_base, categoria').single();
         if (r.error) throw r.error;
         produto = r.data;
         estado.produtos.push(produto);
@@ -535,7 +544,7 @@ function telaConferirEncarte() {
           const pb = precoBase(item);
           return `<li class="oferta" data-i="${i}">
             <label class="linha-check"><input type="checkbox" checked>
-              <span><span class="nome">${esc(item.produto)}</span>
+              <span><span class="nome">${esc(ctx.titulo(item.produto))}</span>
               <span class="detalhe">${esc(item.marca ?? '')}${item.conteudo_valor ? ` · ${String(item.conteudo_valor).replace('.', ',')} ${esc(item.conteudo_unidade)}` : ''}${item.condicao_tipo && item.condicao_tipo !== 'nenhuma' ? ` · ${rotuloCondicao[item.condicao_tipo]}` : ''}${item.pagina ? ` · pág. ${item.pagina}` : ''}</span></span>
             </label>
             <span class="valor"><input class="preco-oferta" inputmode="decimal" value="${String(item.preco.toFixed(2)).replace('.', ',')}" aria-label="Preço">
@@ -585,7 +594,7 @@ async function salvarEncarte() {
       const linhas = marcados.filter((i) => i.li === li).map((i) => ({
         casa_id: estado.casaId,
         encarte_id: r.data.id,
-        produto_id: acharProduto(i.produto)?.id ?? null,
+        produto_id: acharProduto(i.produto, i.marca)?.id ?? null,
         texto_original: i.produto,
         marca: i.marca ?? null,
         preco: i.preco,
