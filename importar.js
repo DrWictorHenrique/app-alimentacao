@@ -199,7 +199,7 @@ function telaConferirNota(d) {
     const base = item.produto?.unidade_base ?? s.unidade_base ?? (item.unidade === 'KG' ? 'kg' : 'un');
     const porKg = item.unidade === 'KG';
     const conteudo = porKg ? 1 : (item.conteudo_por_unidade ?? s.conteudo_por_unidade ?? 1);
-    const acompanhar = conhecido || s.alimento === true;
+    const acompanhar = conhecido || s.alimento === true || s.categoria === 'higiene'; // utensílios ficam desmarcados
     return `
       <div class="item-nota" data-i="${i}">
         <label class="linha-check">
