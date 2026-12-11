@@ -135,3 +135,18 @@ nav.abas button {
 }
 nav.abas button[aria-current="page"] { color: var(--verde); font-weight: 600; }
 nav.abas svg { width: 24px; height: 24px; }
+
+/* importação */
+.acoes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.arquivo { display: flex; align-items: center; justify-content: center; text-align: center; }
+.camera { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 12px; background: #000; }
+.destaque { background: var(--verde-claro); border-color: #BFDCCB; }
+.item-nota { border-bottom: 1px solid var(--linha); padding: 10px 0; display: flex; flex-direction: column; gap: 8px; }
+.item-nota:last-child { border-bottom: 0; }
+.linha-check { flex-direction: row; align-items: center; gap: 10px; color: var(--texto); font-size: 15px; }
+.linha-check input[type=checkbox] { width: 22px; height: 22px; flex-shrink: 0; accent-color: var(--verde); }
+.linha-check .nome { flex: 1; }
+.item-nota .detalhe { margin: 0; font-size: 12px; color: var(--texto-2); }
+.campos { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.oferta .valor { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.preco-oferta { width: 92px; height: 36px; text-align: right; }

@@ -1,5 +1,6 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+import { configurarImportacao, telaLerNota, telaImportarEncarte } from './importar.js';
 
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 
@@ -69,7 +70,7 @@ async function carregarBase() {
 }
 
 async function carregarMercados() {
-  const r = await sb.from('mercado').select('id, rede, unidade').eq('ativo', true).order('rede');
+  const r = await sb.from('mercado').select('id, rede, unidade, cnpj, endereco').eq('ativo', true).order('rede');
   if (r.error) throw r.error;
   estado.mercados = r.data;
 }
@@ -154,6 +155,10 @@ async function telaPrecos() {
   const opcoesProdutos = estado.produtos.map((p) => `<option value="${esc(p.nome_canonico)}"></option>`).join('');
   const opcoesMercados = estado.mercados.map((m) => `<option value="${m.id}">${esc(m.rede)} · ${esc(m.unidade)}</option>`).join('');
   $('#conteudo').innerHTML = `${topo('Registre o preço que vocês pagaram', 'Preços')}
+    <div class="acoes">
+      <button class="botao" id="ir-nota">Ler nota fiscal</button>
+      <button class="botao secundario" id="ir-encarte">Importar encarte</button>
+    </div>
     <form class="cartao" id="form-preco" autocomplete="off">
       <label>Produto<input name="produto" list="lista-produtos" placeholder="Ex.: cebola" required></label>
       <datalist id="lista-produtos">${opcoesProdutos}</datalist>
@@ -177,6 +182,8 @@ async function telaPrecos() {
     </form>
     <section class="cartao"><h2>Últimos registros</h2><ul class="lista" id="ultimos"><li class="aviso">Carregando…</li></ul></section>`;
   ligarSair();
+  $('#ir-nota').onclick = telaLerNota;
+  $('#ir-encarte').onclick = telaImportarEncarte;
 
   const f = $('#form-preco');
   const baseAtual = () => acharProduto(f.produto.value)?.unidade_base ?? f.base.value;
@@ -313,7 +320,7 @@ function telaConsulta() {
     const base = produto.unidade_base;
     const qtd = f.qtd.value ? converter(numero(f.qtd.value), f.unidade.value, base) : 1;
     const precoPrateleira = f.preco.value ? numero(f.preco.value) / qtd : null;
-    res.innerHTML = cartaoVeredito(produto, est.data, precoPrateleira) + cartaoMercados(base, ult.data);
+    res.innerHTML = cartaoVeredito(produto, est.data, precoPrateleira) + cartaoMercados(base, ult.data) + await cartaoOfertas(produto);
   };
 }
 
@@ -353,6 +360,27 @@ function cartaoMercados(base, linhas) {
       <div class="valor">${brl(l.preco_normalizado)}/${esc(base)}</div></li>`).join('')}
   </ul></section>`;
 }
+
+// ---------- ofertas vigentes na consulta ----------
+
+async function cartaoOfertas(produto) {
+  const r = await sb.from('oferta_vigente')
+    .select('preco, preco_normalizado, preco_por, condicao_tipo, mercado_id, validade_fim, marca')
+    .eq('produto_id', produto.id)
+    .order('preco_normalizado', { ascending: true })
+    .limit(5);
+  if (r.error || !r.data.length) return '';
+  const rotulo = { cliente_mercado: ' · cliente do mercado', ativar_app: ' · ativar no app', leve_pague: ' · leve/pague' };
+  return `<section class="cartao destaque"><h2>Em oferta agora</h2><ul class="lista">
+    ${r.data.map((o) => `<li><div><div class="nome">${esc(nomeMercado(o.mercado_id))}</div>
+      <div class="detalhe">${esc(o.marca ?? '')} · até ${dataBR(o.validade_fim)}${rotulo[o.condicao_tipo] ?? ''}</div></div>
+      <div class="valor">${o.preco_normalizado ? brl(o.preco_normalizado) + '/' + esc(produto.unidade_base) : brl(o.preco)}</div></li>`).join('')}
+  </ul></section>`;
+}
+
+configurarImportacao({
+  sb, estado, esc, brl, numero, topo, ligarSair, telaPrecos, acharProduto, carregarProdutos, carregarMercados,
+});
 
 // ---------- modo offline básico ----------
 
