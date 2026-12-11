@@ -199,7 +199,7 @@ function telaConferirNota(d) {
     const base = item.produto?.unidade_base ?? s.unidade_base ?? (item.unidade === 'KG' ? 'kg' : 'un');
     const porKg = item.unidade === 'KG';
     const conteudo = porKg ? 1 : (item.conteudo_por_unidade ?? s.conteudo_por_unidade ?? 1);
-    const acompanhar = conhecido || s.alimento === true || s.categoria === 'higiene'; // utensílios ficam desmarcados
+    const acompanhar = conhecido || s.alimento === true || ['higiene', 'limpeza'].includes(s.categoria); // utensílios ficam desmarcados
     return `
       <div class="item-nota" data-i="${i}">
         <label class="linha-check">
@@ -429,6 +429,10 @@ export function telaImportarEncarte() {
   const { esc, topo, ligarSair, telaPrecos, estado } = ctx;
   $('#conteudo').innerHTML = `${topo('Imagens do WhatsApp, PDF ou link do site', 'Importar encarte')}
     <div class="cartao">
+      <button class="botao" id="buscar-encartes">Buscar encartes da semana</button>
+      <p class="aviso">Procura no Tiendeo os encartes de Muffato, Condor, Assaí e Carrefour. O Festval continua por aqui, manualmente.</p>
+    </div>
+    <div class="cartao">
       <label>Rede<select id="mercado-encarte">
         <option value="">Descobrir pelo encarte (IA)</option>
         ${redesConhecidas().map((r) => `<option>${esc(r)}</option>`).join('')}</select></label>
@@ -449,6 +453,94 @@ export function telaImportarEncarte() {
     $('#escolhidos').textContent = n ? `${n} arquivo(s): ${[...ev.target.files].map((f) => f.name).join(', ')}` : 'Nenhum arquivo escolhido.';
   };
   $('#ler').onclick = lerEncartes;
+  $('#buscar-encartes').onclick = telaBuscarEncartes;
+}
+
+// ---------- busca automática (Tiendeo) ----------
+
+let busca = null;
+
+async function telaBuscarEncartes() {
+  const { esc, topo, ligarSair } = ctx;
+  $('#conteudo').innerHTML = `${topo('Muffato, Condor, Assaí e Carrefour', 'Buscar encartes')}
+    <div class="cartao"><p class="aviso" id="progresso">Procurando encartes válidos…</p><p class="erro" id="erro" hidden></p></div>
+    <button class="link" id="voltar">← Voltar</button>`;
+  ligarSair();
+  $('#voltar').onclick = telaImportarEncarte;
+  try {
+    const r = await chamarFuncao('buscar-encartes', {});
+    const { data: lidos } = await ctx.sb.from('encarte').select('hash_arquivo').like('hash_arquivo', 'tiendeo:%');
+    const jaLidos = new Set((lidos ?? []).map((l) => l.hash_arquivo));
+    busca = r.encartes.map((e) => ({ ...e, rede: reconhecerRede(e.rede), lido: jaLidos.has('tiendeo:' + e.id) }));
+    const avisos = r.erros.map((e) => `${e.rede}${e.encarte ? ` (${e.encarte})` : ''}: ${e.erro}`);
+    $('#conteudo').innerHTML = `${topo(`${busca.length} encarte(s) válidos`, 'Buscar encartes')}
+      <section class="cartao">
+        <p class="aviso">Marque os que valem a leitura. Cada página lida usa a cota da IA; os já lidos ficam de fora.</p>
+        ${avisos.map((a) => `<p class="erro">${esc(a)}</p>`).join('')}
+        <ul class="lista">
+          ${busca.map((e, i) => `<li><label class="linha-check"><input type="checkbox" class="escolha" data-i="${i}" ${e.lido ? 'disabled' : 'checked'}>
+            <span><span class="nome">${esc(e.rede)} · ${esc(e.titulo)}</span>
+            <span class="detalhe">${e.paginas.length} pág. · até ${dataCurta(e.validade_fim)}${e.lido ? ' · já lido' : ''}</span></span></label></li>`).join('')}
+        </ul>
+        <p class="aviso" id="total-paginas"></p>
+        <button class="botao" id="ler-busca">Ler selecionados</button>
+        <p class="aviso" id="progresso"></p>
+        <p class="erro" id="erro" hidden></p>
+      </section>
+      <button class="link" id="voltar">← Voltar</button>`;
+    ligarSair();
+    $('#voltar').onclick = telaImportarEncarte;
+    const contar = () => {
+      const n = escolhidos().reduce((t, e) => t + e.paginas.length, 0);
+      $('#total-paginas').textContent = `${n} página(s) a ler.`;
+    };
+    document.querySelectorAll('.escolha').forEach((c) => { c.onchange = contar; });
+    contar();
+    $('#ler-busca').onclick = lerBusca;
+  } catch (e) {
+    erroNaTela('Não foi possível buscar: ' + e.message);
+    $('#progresso').textContent = '';
+  }
+}
+
+function escolhidos() {
+  return [...document.querySelectorAll('.escolha:checked')].map((c) => busca[Number(c.dataset.i)]);
+}
+
+async function lerBusca() {
+  const lista = escolhidos();
+  if (!lista.length) { erroNaTela('Marque pelo menos um encarte.'); return; }
+  erroNaTela('');
+  $('#ler-busca').disabled = true;
+  const progresso = (t) => { $('#progresso').textContent = t; };
+  const lidos = [];
+  const avisos = [];
+  for (const [n, e] of lista.entries()) {
+    const lido = {
+      itens: [], paginas_lidas: [], erros: [], rede: e.rede,
+      validade_inicio: e.validade_inicio, validade_fim: e.validade_fim,
+      total_paginas: e.paginas.length, hash: 'tiendeo:' + e.id, origem: 'busca', url: e.url,
+    };
+    for (let k = 0; k < e.paginas.length; k += 4) {
+      const bloco = e.paginas.slice(k, k + 4);
+      progresso(`Encarte ${n + 1} de ${lista.length} (${e.rede}): páginas ${k + 1}–${k + bloco.length} de ${e.paginas.length}…`);
+      try {
+        const r = await chamarFuncao('ler-encarte', { mercado: e.rede, imagens: bloco, primeira_pagina: k + 1, total_paginas: e.paginas.length });
+        lido.itens.push(...r.itens);
+        lido.paginas_lidas.push(...r.paginas_lidas);
+        lido.erros.push(...r.erros);
+      } catch (x) {
+        lido.erros.push(...bloco.map((_, j) => ({ pagina: k + j + 1, erro: x.message })));
+      }
+    }
+    if (lido.itens.length) lidos.push(lido);
+    else avisos.push(`${e.rede} · ${e.titulo}: nenhuma oferta lida.`);
+  }
+  progresso('');
+  $('#ler-busca').disabled = false;
+  if (!lidos.length) { erroNaTela(avisos.join(' ') || 'Nenhuma oferta lida.'); return; }
+  encarteAtual = { lidos, avisos };
+  telaConferirEncarte();
 }
 
 // Redes cadastradas, sem repetir (Muffato Portão e Muffato Wenceslau = Muffato)

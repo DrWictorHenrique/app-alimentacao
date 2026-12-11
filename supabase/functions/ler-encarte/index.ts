@@ -29,6 +29,7 @@ const HOSTS_PERMITIDOS = [
   'superfestval.com.br',
   'www.festval.com',
 ];
+const HOST_PAGINAS = 'pt-br-media-publications.shopfully.cloud'; // páginas dos encartes do Tiendeo
 const TIPOS = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
 const LIMITE_BYTES = 15 * 1024 * 1024;
 const PRAZO_MS = 120_000; // para de tentar antes do corte de 150 s
@@ -194,6 +195,43 @@ async function chamarGemini(mime, bytes, texto, inicio) {
   throw new Error('Gemini indisponível. ' + ultimoErro);
 }
 
+async function lerPartes(req, corpo, partes, hash, total, texto, inicio) {
+  const resultados = await Promise.all(partes.map(async (parte) => {
+    try {
+      const { modelo, dados } = await chamarGemini(parte.mime, parte.bytes, texto, inicio);
+      const bruto = dados?.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
+      return { pagina: parte.pagina, modelo, uso: dados?.usageMetadata, leitura: JSON.parse(bruto) };
+    } catch (e) {
+      return { pagina: parte.pagina, erro: e instanceof SyntaxError ? 'A IA não devolveu uma lista válida.' : e.message };
+    }
+  }));
+
+  const ok = resultados.filter((r) => !r.erro);
+  if (ok.length === 0) {
+    return resposta(req, 502, { erro: resultados[0].erro, erros: resultados.map(({ pagina, erro }) => ({ pagina, erro })) });
+  }
+  const data = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null);
+  const primeira = (campo) => ok.map((r) => data(r.leitura?.[campo])).find((v) => v) ?? null;
+
+  return resposta(req, 200, {
+    mercado: corpo.mercado ?? null,
+    hash,
+    total_paginas: total,
+    paginas_lidas: ok.map((r) => r.pagina),
+    erros: resultados.filter((r) => r.erro).map(({ pagina, erro }) => ({ pagina, erro })),
+    rede: ok.map((r) => r.leitura?.rede).find((v) => typeof v === 'string' && v.trim()) ?? corpo.mercado ?? null,
+    validade_inicio: primeira('validade_inicio'),
+    validade_fim: primeira('validade_fim'),
+    modelos: [...new Set(ok.map((r) => r.modelo))],
+    segundos: Math.round((Date.now() - inicio) / 1000),
+    tokens: {
+      entrada: ok.reduce((t, r) => t + (r.uso?.promptTokenCount ?? 0), 0),
+      saida: ok.reduce((t, r) => t + (r.uso?.candidatesTokenCount ?? 0), 0),
+    },
+    itens: ok.flatMap((r) => (r.leitura?.itens ?? []).map((i) => ({ ...i, pagina: r.pagina }))),
+  });
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cabecalhos(req) });
   if (req.method !== 'POST') return resposta(req, 405, { erro: 'Use POST.' });
@@ -204,12 +242,31 @@ Deno.serve(async (req) => {
     if (!(await ehMembro(req))) return resposta(req, 403, { erro: 'Acesso negado.' });
 
     const corpo = await req.json();
+    const texto = instrucao(corpo.mercado, corpo.apenas_vinhos === true);
+
+    // Páginas já em imagem (encarte achado pela busca): até 4 por chamada
+    if (Array.isArray(corpo.imagens)) {
+      if (corpo.imagens.length === 0 || corpo.imagens.length > MAX_PAGINAS) {
+        return resposta(req, 400, { erro: `Envie de 1 a ${MAX_PAGINAS} imagens por vez.` });
+      }
+      const primeira = Number.isInteger(corpo.primeira_pagina) ? corpo.primeira_pagina : 1;
+      const partes = await Promise.all(corpo.imagens.map(async (endereco, i) => {
+        const u = new URL(endereco);
+        if (u.protocol !== 'https:' || u.hostname !== HOST_PAGINAS) throw new Error('Endereço não permitido: ' + u.hostname);
+        const r = await fetch(u);
+        if (!r.ok) throw new Error(`Não foi possível baixar a página ${primeira + i} (${r.status})`);
+        const mime = (r.headers.get('content-type') ?? 'image/jpeg').split(';')[0].trim();
+        if (!TIPOS.includes(mime)) throw new Error('Tipo de arquivo não aceito: ' + mime);
+        return { pagina: primeira + i, mime, bytes: new Uint8Array(await r.arrayBuffer()) };
+      }));
+      return await lerPartes(req, corpo, partes, null, corpo.total_paginas ?? null, texto, inicio);
+    }
+
     const arquivo = await obterArquivo(corpo);
     if (!TIPOS.includes(arquivo.mime)) return resposta(req, 415, { erro: 'Tipo de arquivo não aceito: ' + arquivo.mime });
     if (arquivo.bytes.length > LIMITE_BYTES) return resposta(req, 413, { erro: 'Arquivo maior que 15 MB.' });
 
     const hash = await hashSha256(arquivo.bytes); // identifica o encarte inteiro
-    const texto = instrucao(corpo.mercado, corpo.apenas_vinhos === true);
 
     // PDF: até 4 páginas por chamada, lidas ao mesmo tempo. Imagem: uma só.
     let partes = [{ pagina: null, bytes: arquivo.bytes }];
@@ -225,40 +282,8 @@ Deno.serve(async (req) => {
       total = r.total;
     }
 
-    const resultados = await Promise.all(partes.map(async (parte) => {
-      try {
-        const { modelo, dados } = await chamarGemini(arquivo.mime, parte.bytes, texto, inicio);
-        const bruto = dados?.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
-        return { pagina: parte.pagina, modelo, uso: dados?.usageMetadata, leitura: JSON.parse(bruto) };
-      } catch (e) {
-        return { pagina: parte.pagina, erro: e instanceof SyntaxError ? 'A IA não devolveu uma lista válida.' : e.message };
-      }
-    }));
-
-    const ok = resultados.filter((r) => !r.erro);
-    if (ok.length === 0) {
-      return resposta(req, 502, { erro: resultados[0].erro, erros: resultados.map(({ pagina, erro }) => ({ pagina, erro })) });
-    }
-    const data = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null);
-    const primeira = (campo) => ok.map((r) => data(r.leitura?.[campo])).find((v) => v) ?? null;
-
-    return resposta(req, 200, {
-      mercado: corpo.mercado ?? null,
-      hash,
-      total_paginas: total,
-      paginas_lidas: ok.map((r) => r.pagina),
-      erros: resultados.filter((r) => r.erro).map(({ pagina, erro }) => ({ pagina, erro })),
-      rede: ok.map((r) => r.leitura?.rede).find((v) => typeof v === 'string' && v.trim()) ?? corpo.mercado ?? null,
-      validade_inicio: primeira('validade_inicio'),
-      validade_fim: primeira('validade_fim'),
-      modelos: [...new Set(ok.map((r) => r.modelo))],
-      segundos: Math.round((Date.now() - inicio) / 1000),
-      tokens: {
-        entrada: ok.reduce((t, r) => t + (r.uso?.promptTokenCount ?? 0), 0),
-        saida: ok.reduce((t, r) => t + (r.uso?.candidatesTokenCount ?? 0), 0),
-      },
-      itens: ok.flatMap((r) => (r.leitura?.itens ?? []).map((i) => ({ ...i, pagina: r.pagina }))),
-    });
+    partes = partes.map((p) => ({ ...p, mime: arquivo.mime }));
+    return await lerPartes(req, corpo, partes, hash, total, texto, inicio);
   } catch (e) {
     return resposta(req, 400, { erro: e.message });
   }
