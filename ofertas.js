@@ -9,6 +9,12 @@ let dados = null; // { ofertas, ultimos }
 const filtro = { rede: 'Todas', categoria: 'Todas', ordem: 'destaques', busca: '' };
 // Guarda os filtros e a pesquisa: no iPhone o app pode ser recarregado ao voltar do segundo plano
 try { Object.assign(filtro, JSON.parse(localStorage.getItem('ofertas-filtro') ?? '{}')); } catch { /* sem armazenamento */ }
+// Ofertas escondidas pelo usuário (leitura errada ou sem interesse)
+const lerOcultas = () => { try { return new Set(JSON.parse(localStorage.getItem('ofertas-ocultas') ?? '[]')); } catch { return new Set(); } };
+function ocultar(id) {
+  const o = lerOcultas(); o.add(id);
+  try { localStorage.setItem('ofertas-ocultas', JSON.stringify([...o].slice(-2000))); } catch { /* sem armazenamento */ }
+}
 const guardarFiltro = () => { try { localStorage.setItem('ofertas-filtro', JSON.stringify(filtro)); } catch { /* sem armazenamento */ } };
 
 // Logotipos das redes (os mesmos que o Tiendeo usa); se não carregar, aparece o nome
@@ -96,7 +102,8 @@ async function carregar() {
   if (rOf.error) throw rOf.error;
   const ultimos = rUl.data ?? [];
 
-  const ofertas = rOf.data.map((o) => {
+  const ocultas = lerOcultas();
+  const ofertas = rOf.data.filter((o) => !ocultas.has(o.id)).map((o) => {
     const { categoria, icone } = classificar(o);
     const pb = precoBase(o);
     const produto = produtoDaOferta(o);
@@ -226,6 +233,14 @@ function desenhar() {
   document.querySelectorAll('#corpo-ofertas img.logo-chip, #corpo-ofertas img.logo-rede').forEach((img) => {
     img.onerror = () => { img.replaceWith(document.createTextNode(img.dataset.nome)); };
   });
+  document.querySelectorAll('#corpo-ofertas .ocultar').forEach((b) => {
+    b.onclick = () => {
+      const id = b.closest('[data-oferta]').dataset.oferta;
+      ocultar(id);
+      dados.ofertas = dados.ofertas.filter((o) => o.id !== id);
+      desenhar();
+    };
+  });
   document.querySelectorAll('img.recorte').forEach((img) => {
     if (img.complete && img.naturalWidth) recortar(img);
     else {
@@ -299,7 +314,8 @@ function cartaoOferta(o) {
       : `<p class="compara">Vocês já pagaram ${brl(o.pago.valor)}/${o.pb.base} no ${esc(o.pago.rede)}</p>`;
   }
 
-  return `<article class="oferta-card">
+  return `<article class="oferta-card" data-oferta="${o.id}">
+    <button class="ocultar" aria-label="Esconder esta oferta" title="Esconder">×</button>
     <div class="foto${temFoto ? '' : ' sem-foto'}" data-icone="${o.icone}">
       ${temFoto ? `<img class="recorte" src="${esc(o.imagem_url)}" data-caixa="${o.caixa.join(',')}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}
       ${o.comparado?.maisBarato ? '<span class="etiqueta">Mais barato</span>' : ''}

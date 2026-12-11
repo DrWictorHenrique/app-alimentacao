@@ -255,3 +255,12 @@ nav.abas button { min-width: 0; }
 .item-check .nome { font-size: 18px; }
 .item-check.feito .nome { color: var(--texto-2); text-decoration: line-through; font-weight: 500; }
 .progresso-lista { text-align: center; padding: 10px 0 4px; }
+.oferta-card { position: relative; }
+.oferta-card .ocultar { position: absolute; top: 6px; right: 6px; z-index: 2; width: 28px; height: 28px; border-radius: 50%; border: 0; background: rgba(255,255,255,.9); color: #5B6660; font-size: 18px; line-height: 1; cursor: pointer; box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+.chips.frequentes .chip { font-size: 13px; min-height: 32px; padding: 4px 12px; color: var(--verde); border-color: #BFDCCB; }
+@media (min-width: 900px) {
+  main { max-width: 1040px; }
+  .grade-ofertas { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+  nav.abas { justify-content: center; gap: 24px; }
+  nav.abas button { max-width: 120px; }
+}

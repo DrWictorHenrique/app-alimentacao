@@ -10,6 +10,15 @@ let itens = [];
 let ofertas = [];
 let abertos = new Set(); // itens com as ofertas expandidas (começam recolhidas)
 let modo = (() => { try { return localStorage.getItem('lista-modo') ?? 'planejar'; } catch { return 'planejar'; } })();
+let canal = null; // atualização ao vivo entre os dois celulares
+// Itens já usados, para adicionar de novo com um toque
+const lerHistorico = () => { try { return JSON.parse(localStorage.getItem('lista-historico') ?? '{}'); } catch { return {}; } };
+function contarNoHistorico(texto) {
+  const h = lerHistorico();
+  const k = ctx.normalizar(texto);
+  h[k] = { texto, n: (h[k]?.n ?? 0) + 1, em: Date.now() };
+  try { localStorage.setItem('lista-historico', JSON.stringify(h)); } catch { /* sem armazenamento */ }
+}
 const guardarModo = () => { try { localStorage.setItem('lista-modo', modo); } catch { /* sem armazenamento */ } };
 
 // Tipos de carne e palavras amplas. A chave é o que se digita (sem "de/da/do" e sem plural):
@@ -79,6 +88,7 @@ async function adicionar(texto) {
   if (!t) return;
   const novo = { id: crypto.randomUUID(), texto: ctx.titulo(t), comprado: false, criado_em: new Date().toISOString() };
   itens.push(novo);
+  contarNoHistorico(novo.texto);
   desenhar();
   const r = await ctx.sb.from('lista_item').insert({ ...novo, casa_id: ctx.estado.casaId });
   if (r.error) { itens = itens.filter((i) => i.id !== novo.id); desenhar(); avisar('Não foi possível salvar o item.'); }
@@ -148,6 +158,15 @@ export async function telaLista() {
   try {
     await Promise.all([carregarItens(), ofertasAtuais().then((o) => { ofertas = o; }).catch(() => { ofertas = []; })]);
     desenhar();
+    if (!canal) {
+      canal = ctx.sb.channel('lista-da-casa')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'lista_item' }, async () => {
+          if (!$('#corpo-lista')) return; // outra aba aberta: atualiza ao voltar
+          await carregarItens();
+          desenhar();
+        })
+        .subscribe();
+    }
   } catch (e) {
     $('#corpo-lista').innerHTML = `<div class="cartao"><p class="erro">${ctx.esc(e.message)}</p></div>`;
   }
@@ -204,8 +223,13 @@ function desenhar() {
     recomendacao = '<section class="cartao"><p class="aviso">Nenhum item da lista está em oferta hoje: vá ao mercado mais prático.</p></section>';
   }
 
+  const naLista = new Set(pendentes.map((i) => ctx.normalizar(i.texto)));
+  const frequentes = Object.values(lerHistorico()).filter((h) => !naLista.has(ctx.normalizar(h.texto)))
+    .sort((a, b) => b.n - a.n || b.em - a.em).slice(0, 12);
+  const chipsFrequentes = frequentes.length ? `<div class="chips frequentes" aria-label="Itens frequentes">${frequentes.map((h) => `<button class="chip" data-novo="${esc(h.texto)}">+ ${esc(h.texto)}</button>`).join('')}</div>` : '';
   if (!itens.length) {
-    corpo.innerHTML = `<div class="cartao em-breve"><p class="aviso">Lista vazia. Digite um item acima; se houver oferta dele nos encartes, ela aparece logo abaixo.${ofertas.length ? '' : ' Para ver ofertas, toque em "Buscar ofertas" na aba Ofertas.'}</p></div>`;
+    corpo.innerHTML = `${chipsFrequentes}<div class="cartao em-breve"><p class="aviso">Lista vazia. Digite um item acima; se houver oferta dele nos encartes, ela aparece logo abaixo.${ofertas.length ? '' : ' Para ver ofertas, toque em "Buscar ofertas" na aba Ofertas.'}</p></div>`;
+    corpo.querySelectorAll('[data-novo]').forEach((b) => { b.onclick = () => adicionar(b.dataset.novo); });
     return;
   }
 
@@ -231,6 +255,7 @@ function desenhar() {
 
   const algumAberto = pendentes.some((i) => abertos.has(i.id));
   corpo.innerHTML = `
+    ${chipsFrequentes}
     ${recomendacao}
     ${pendentes.some((i) => porItem.get(i.id).length) ? `<button class="link alternar" id="alternar">${algumAberto ? 'Recolher todas as ofertas' : 'Mostrar todas as ofertas'}</button>` : ''}
     <section class="cartao itens-lista">
@@ -266,6 +291,7 @@ function desenhar() {
     </section>` : ''}`;
 
   ligarBotoes(corpo);
+  corpo.querySelectorAll('[data-novo]').forEach((b) => { b.onclick = () => adicionar(b.dataset.novo); });
   $('#alternar')?.addEventListener('click', () => {
     if (algumAberto) abertos.clear();
     else pendentes.forEach((i) => { if (porItem.get(i.id).length) abertos.add(i.id); });
