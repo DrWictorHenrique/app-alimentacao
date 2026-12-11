@@ -49,6 +49,19 @@ const buscarProdutos = (termo) => {
     return palavras.every((w) => alvo.includes(w));
   });
 };
+// Tamanho de uma unidade em texto: 0,35 L -> "350 ml"; 0,24 kg -> "240 g"
+const fmtNum = (n) => Number(n.toFixed(3)).toLocaleString('pt-BR');
+const tamanhoTxt = (t, base) => base === 'L' ? (t < 1 ? `${Math.round(t * 1000)} ml` : `${fmtNum(t)} L`)
+  : base === 'kg' ? (t < 1 ? `${Math.round(t * 1000)} g` : `${fmtNum(t)} kg`) : `${fmtNum(t)} un`;
+// Preço de uma unidade (lata, garrafa, pacote) quando a compra foi em unidades inteiras
+const precoUnidade = (linha, base) => {
+  const q = Number(linha.quantidade);
+  if (!q || !Number.isInteger(q)) return null; // vendido por peso
+  const t = Number(linha.conteudo) / q;
+  if (!(t > 0) || (Math.abs(t - 1) < 1e-9 && base !== 'un')) return null; // embalagem de 1 kg/1 L: já é o preço base
+  if (base === 'un' && Math.abs(t - 1) < 1e-9) return null;
+  return { valor: Number(linha.preco_pago) / q, tamanho: tamanhoTxt(t, base) };
+};
 const nomeMercado = (id) => estado.mercados.find((m) => m.id === id)?.rede ?? 'Mercado';
 
 // Converte a quantidade digitada para a unidade base do produto
@@ -283,7 +296,7 @@ async function telaPrecos() {
 
 async function listarUltimos() {
   const r = await sb.from('preco')
-    .select('id, data_preco, preco_pago, conteudo, preco_normalizado, mercado_id, produto(nome_canonico, marca, unidade_base)')
+    .select('id, data_preco, preco_pago, conteudo, quantidade, preco_normalizado, mercado_id, produto(nome_canonico, marca, unidade_base)')
     .order('criado_em', { ascending: false })
     .limit(20);
   const ul = $('#ultimos');
@@ -294,7 +307,7 @@ async function listarUltimos() {
     <li>
       <div><div class="nome">${esc(nomeProduto(p.produto))}</div>
         <div class="detalhe">${esc(nomeMercado(p.mercado_id))} · ${dataBR(p.data_preco)} · ${brl(p.preco_pago)}</div></div>
-      <div><div class="valor">${brl(p.preco_normalizado)}/${esc(p.produto?.unidade_base)}</div>
+      <div><div class="valor">${(() => { const u = precoUnidade(p, p.produto?.unidade_base); return u ? `${brl(u.valor)} <span class="detalhe">un. ${esc(u.tamanho)}</span></div><div class="detalhe">${brl(p.preco_normalizado)}/${esc(p.produto?.unidade_base)}` : `${brl(p.preco_normalizado)}/${esc(p.produto?.unidade_base)}`; })()}</div>
         <button class="excluir" data-id="${p.id}">Excluir</button></div>
     </li>`).join('');
   ul.querySelectorAll('.excluir').forEach((b) => {
@@ -332,10 +345,15 @@ function telaConsulta() {
       return;
     }
     res.innerHTML = '<div class="cartao"><p class="aviso">Consultando…</p></div>';
+    // Preço visto na prateleira: o valor como está (ex.: R$ 4,99 a lata de 350 ml) e convertido para L/kg
     const prateleira = (produto) => {
       if (!f.preco.value) return null;
       const qtd = f.qtd.value ? converter(numero(f.qtd.value), f.unidade.value, produto.unidade_base) : 1;
-      return numero(f.preco.value) / qtd;
+      return {
+        porBase: numero(f.preco.value) / qtd,
+        bruto: numero(f.preco.value),
+        tamanho: f.qtd.value ? `${f.qtd.value} ${f.unidade.value}` : null,
+      };
     };
     if (achados.length === 1) {
       res.innerHTML = await detalheProduto(achados[0], prateleira(achados[0]));
@@ -368,7 +386,7 @@ async function detalheProduto(produto, prateleira) {
 
 // Melhor último preço de cada produto (por kg, L ou un), do mais barato para o mais caro
 async function cartaoComparativo(produtos, tituloCartao, destaqueId) {
-  const r = await sb.from('ultimo_preco_por_mercado').select('produto_id, mercado_id, preco_normalizado, data_preco')
+  const r = await sb.from('ultimo_preco_por_mercado').select('produto_id, mercado_id, preco_normalizado, data_preco, preco_pago, conteudo, quantidade')
     .in('produto_id', produtos.map((p) => p.id));
   const melhor = new Map();
   for (const l of r.data ?? []) {
@@ -382,7 +400,7 @@ async function cartaoComparativo(produtos, tituloCartao, destaqueId) {
     ${linhas.map(({ p, l }) => `<li>
       <div><div class="nome">${esc(nomeProduto(p))}${p.id === destaqueId ? ' (este)' : ''}</div>
         <div class="detalhe">${l ? `${esc(nomeMercado(l.mercado_id))} · ${dataBR(l.data_preco)}` : 'sem preço ainda'}</div></div>
-      <div class="valor">${l ? `${brl(l.preco_normalizado)}/${esc(p.unidade_base)}` : ''}
+      <div class="valor">${l ? valorComUnidade(l, p.unidade_base) : ''}
         ${destaqueId === undefined ? `<button class="link" data-produto="${p.id}">Ver</button>` : ''}</div>
     </li>`).join('')}
   </ul></section>`;
@@ -401,12 +419,15 @@ function cartaoVeredito(produto, e, prateleira) {
   const amplitude = maior - menor || 1;
   const pos = (v) => Math.min(100, Math.max(0, ((v - menor) / amplitude) * 100));
   let selo = '', destaque = '', ponto = '';
-  if (prateleira !== null && Number.isFinite(prateleira)) {
-    const classe = prateleira <= Number(e.q1) ? 'barato' : prateleira > Number(e.q3) ? 'caro' : 'normal';
+  if (prateleira && Number.isFinite(prateleira.porBase)) {
+    const v = prateleira.porBase;
+    const classe = v <= Number(e.q1) ? 'barato' : v > Number(e.q3) ? 'caro' : 'normal';
     const rotulo = { barato: 'Barato', normal: 'Normal', caro: 'Caro' }[classe];
     selo = `<span class="selo ${classe}">${rotulo}</span>`;
-    destaque = `<p class="preco-grande">${brl(prateleira)}<span>/${esc(base)}</span></p>`;
-    ponto = `<div class="ponto" style="left:${pos(prateleira)}%"></div>`;
+    destaque = prateleira.tamanho
+      ? `<p class="preco-grande">${brl(prateleira.bruto)}<span> ${esc(prateleira.tamanho)}</span></p><p class="aviso">= ${brl(v)}/${esc(base)}</p>`
+      : `<p class="preco-grande">${brl(v)}<span>/${esc(base)}</span></p>`;
+    ponto = `<div class="ponto" style="left:${pos(v)}%"></div>`;
   }
   return `<div class="cartao">
     <div class="topo"><h2>${nome} · por ${esc(base)}</h2>${selo}</div>
@@ -422,8 +443,15 @@ function cartaoMercados(base, linhas) {
   return `<section class="cartao"><h2>Último preço em cada mercado</h2><ul class="lista">
     ${ordenadas.map((l) => `<li><div><div class="nome">${esc(nomeMercado(l.mercado_id))}</div>
       <div class="detalhe">${dataBR(l.data_preco)}</div></div>
-      <div class="valor">${brl(l.preco_normalizado)}/${esc(base)}</div></li>`).join('')}
+      <div class="valor">${valorComUnidade(l, base)}</div></li>`).join('')}
   </ul></section>`;
+}
+
+// "R$ 4,99 un. 350 ml" em destaque e o preço por L embaixo; sem unidade, só o preço por L/kg
+function valorComUnidade(l, base) {
+  const u = precoUnidade(l, base);
+  const porBase = `${brl(l.preco_normalizado)}/${esc(base)}`;
+  return u ? `${brl(u.valor)} <span class="detalhe">un. ${esc(u.tamanho)}</span><div class="detalhe">${porBase}</div>` : porBase;
 }
 
 // Ofertas válidas hoje: as ligadas ao produto e as de mesmo nome em qualquer marca
@@ -432,7 +460,7 @@ async function cartaoOfertasPorNome(nome, produto) {
   if (!termo) return '';
   const filtro = produto ? `produto_id.eq.${produto.id},texto_original.ilike.*${termo}*` : `texto_original.ilike.*${termo}*`;
   const r = await sb.from('oferta_vigente')
-    .select('texto_original, marca, preco, preco_normalizado, preco_por, conteudo_unidade, condicao_tipo, mercado_id, validade_fim')
+    .select('texto_original, marca, preco, preco_normalizado, preco_por, conteudo_valor, conteudo_unidade, unidades, condicao_tipo, mercado_id, validade_fim')
     .or(filtro)
     .order('preco_normalizado', { ascending: true, nullsFirst: false })
     .limit(8);
@@ -441,7 +469,9 @@ async function cartaoOfertasPorNome(nome, produto) {
   return `<section class="cartao destaque"><h2>Em oferta agora</h2><ul class="lista">
     ${r.data.map((o) => `<li><div><div class="nome">${esc(titulo(o.texto_original))}${o.marca ? ' · ' + esc(o.marca) : ''}</div>
       <div class="detalhe">${esc(nomeMercado(o.mercado_id))} · até ${dataBR(o.validade_fim)}${rotulo[o.condicao_tipo] ?? ''}</div></div>
-      <div class="valor">${brl(o.preco)}${o.preco_por === 'embalagem' ? '' : '/' + esc(o.preco_por)}
+      <div class="valor">${o.preco_por === 'embalagem' && o.unidades > 1
+        ? `${brl(o.preco / o.unidades)} <span class="detalhe">un. (pack ${o.unidades}: ${brl(o.preco)})</span>`
+        : `${brl(o.preco)}${o.preco_por === 'embalagem' ? '' : '/' + esc(o.preco_por)}`}
         ${o.preco_por === 'embalagem' && o.preco_normalizado ? `<div class="detalhe">${brl(o.preco_normalizado)}/${{ g: 'kg', kg: 'kg', ml: 'L', L: 'L', un: 'un' }[o.conteudo_unidade] ?? ''}</div>` : ''}</div></li>`).join('')}
   </ul></section>`;
 }

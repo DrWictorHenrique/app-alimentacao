@@ -48,3 +48,25 @@ create trigger produto_formatar before insert or update on public.produto
 grant execute on function private.titulo(text) to authenticated;
 grant execute on function private.formatar_produto() to authenticated;
 revoke execute on function private.titulo(text), private.formatar_produto() from public, anon;
+
+-- Preço por unidade (lata, garrafa): quantidade no último preço e unidades por pack nas ofertas
+create or replace view public.ultimo_preco_por_mercado
+with (security_invoker = true) as
+select distinct on (produto_id, mercado_id)
+  casa_id, produto_id, mercado_id, data_preco, preco_pago, conteudo, preco_normalizado, origem, quantidade
+from public.preco
+order by produto_id, mercado_id, data_preco desc, criado_em desc;
+
+alter table public.oferta add column if not exists unidades integer check (unidades > 0);
+
+drop view if exists public.oferta_vigente;
+create view public.oferta_vigente
+with (security_invoker = true) as
+select o.*, e.mercado_id, e.validade_inicio, e.validade_fim
+from public.oferta o
+join public.encarte e on e.id = o.encarte_id
+where current_date between coalesce(e.validade_inicio, current_date) and coalesce(e.validade_fim, current_date);
+
+revoke all on public.ultimo_preco_por_mercado, public.oferta_vigente from anon;
+revoke insert, update, delete, truncate, references, trigger on public.ultimo_preco_por_mercado, public.oferta_vigente from authenticated;
+grant select on public.ultimo_preco_por_mercado, public.oferta_vigente to authenticated;

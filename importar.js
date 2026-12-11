@@ -545,7 +545,7 @@ function telaConferirEncarte() {
           return `<li class="oferta" data-i="${i}">
             <label class="linha-check"><input type="checkbox" checked>
               <span><span class="nome">${esc(ctx.titulo(item.produto))}</span>
-              <span class="detalhe">${esc(item.marca ?? '')}${item.conteudo_valor ? ` · ${String(item.conteudo_valor).replace('.', ',')} ${esc(item.conteudo_unidade)}` : ''}${item.condicao_tipo && item.condicao_tipo !== 'nenhuma' ? ` · ${rotuloCondicao[item.condicao_tipo]}` : ''}${item.pagina ? ` · pág. ${item.pagina}` : ''}</span></span>
+              <span class="detalhe">${esc(item.marca ?? '')}${item.conteudo_valor ? ` · ${String(item.conteudo_valor).replace('.', ',')} ${esc(item.conteudo_unidade)}` : ''}${item.unidades > 1 ? ` · ${item.unidades} un. a ${brl(item.preco / item.unidades)} cada` : ''}${item.condicao_tipo && item.condicao_tipo !== 'nenhuma' ? ` · ${rotuloCondicao[item.condicao_tipo]}` : ''}${item.pagina ? ` · pág. ${item.pagina}` : ''}</span></span>
             </label>
             <span class="valor"><input class="preco-oferta" inputmode="decimal" value="${String(item.preco.toFixed(2)).replace('.', ',')}" aria-label="Preço">
               <span class="detalhe">${item.preco_por === 'embalagem' ? '' : '/' + esc(item.preco_por)}${pb && item.preco_por === 'embalagem' ? ` · ${brl(pb.valor)}/${pb.base}` : ''}</span></span>
@@ -602,6 +602,7 @@ async function salvarEncarte() {
         preco_por: i.preco_por,
         conteudo_valor: i.conteudo_valor ?? null,
         conteudo_unidade: i.conteudo_unidade ?? null,
+        unidades: Number.isInteger(i.unidades) && i.unidades > 0 ? i.unidades : null,
         condicao_tipo: i.condicao_tipo ?? 'nenhuma',
         condicao: i.condicao ?? null,
         pagina: i.pagina ?? null,
