@@ -1,7 +1,7 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
-import { configurarImportacao, telaLerNota, telaImportarEncarte } from './importar.js?v=5';
-import { configurarOfertas, telaOfertas } from './ofertas.js?v=6';
+import { configurarImportacao, telaLerNota, telaImportarEncarte, buscarOfertas } from './importar.js?v=6';
+import { configurarOfertas, telaOfertas } from './ofertas.js?v=7';
 
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 
@@ -193,10 +193,7 @@ async function telaPrecos() {
   const opcoesMarcas = [...new Set(estado.produtos.map((p) => p.marca).filter(Boolean))].map((m) => `<option value="${esc(m)}"></option>`).join('');
   const opcoesMercados = estado.mercados.map((m) => `<option value="${m.id}">${esc(m.rede)} · ${esc(m.unidade)}</option>`).join('');
   $('#conteudo').innerHTML = `${topo('Registre o preço que vocês pagaram', 'Preços')}
-    <div class="acoes">
-      <button class="botao" id="ir-nota">Ler nota fiscal</button>
-      <button class="botao secundario" id="ir-encarte">Importar encarte</button>
-    </div>
+    <button class="botao" id="ir-nota">Ler nota fiscal</button>
     <form class="cartao" id="form-preco" autocomplete="off">
       <div class="duas">
         <label>Produto<input name="produto" list="lista-produtos" placeholder="Ex.: cerveja" required></label>
@@ -225,7 +222,6 @@ async function telaPrecos() {
     <section class="cartao"><h2>Últimos registros</h2><ul class="lista" id="ultimos"><li class="aviso">Carregando…</li></ul></section>`;
   ligarSair();
   $('#ir-nota').onclick = telaLerNota;
-  $('#ir-encarte').onclick = telaImportarEncarte;
 
   const f = $('#form-preco');
   const baseAtual = () => acharProduto(f.produto.value, f.marca.value)?.unidade_base
@@ -495,9 +491,9 @@ async function cartaoOfertasPorNome(nome, produto) {
 
 configurarImportacao({
   sb, estado, esc, brl, numero, topo, ligarSair, telaPrecos, acharProduto, carregarProdutos, carregarMercados,
-  normalizar, titulo, nomeProduto,
+  normalizar, titulo, nomeProduto, irParaOfertas: () => { estado.aba = 'ofertas'; guardar('aba', 'ofertas'); telaPrincipal(); },
 });
-configurarOfertas({ sb, estado, esc, brl, topo, ligarSair, normalizar, titulo, nomeMercado, dataBR });
+configurarOfertas({ sb, estado, esc, brl, topo, ligarSair, normalizar, titulo, nomeMercado, dataBR, buscarOfertas, telaImportarEncarte });
 
 // ---------- modo offline básico ----------
 

@@ -426,12 +426,8 @@ async function salvarNota() {
 let encarteAtual = null;
 
 export function telaImportarEncarte() {
-  const { esc, topo, ligarSair, telaPrecos, estado } = ctx;
+  const { esc, topo, ligarSair, irParaOfertas } = ctx;
   $('#conteudo').innerHTML = `${topo('Imagens do WhatsApp, PDF ou link do site', 'Importar encarte')}
-    <div class="cartao">
-      <button class="botao" id="buscar-encartes">Buscar encartes da semana</button>
-      <p class="aviso">Procura no Tiendeo os encartes de Muffato, Condor, Assaí e Carrefour. O Festval continua por aqui, manualmente.</p>
-    </div>
     <div class="cartao">
       <label>Rede<select id="mercado-encarte">
         <option value="">Descobrir pelo encarte (IA)</option>
@@ -445,102 +441,58 @@ export function telaImportarEncarte() {
       <p class="aviso" id="progresso"></p>
       <p class="erro" id="erro" hidden></p>
     </div>
-    <button class="link" id="voltar">← Voltar para Preços</button>`;
+    <button class="link" id="voltar">← Voltar para Ofertas</button>`;
   ligarSair();
-  $('#voltar').onclick = telaPrecos;
+  $('#voltar').onclick = irParaOfertas;
   $('#arquivos').onchange = (ev) => {
     const n = ev.target.files.length;
     $('#escolhidos').textContent = n ? `${n} arquivo(s): ${[...ev.target.files].map((f) => f.name).join(', ')}` : 'Nenhum arquivo escolhido.';
   };
   $('#ler').onclick = lerEncartes;
-  $('#buscar-encartes').onclick = telaBuscarEncartes;
 }
 
 // ---------- busca automática (Tiendeo) ----------
 
-let busca = null;
+// Busca os encartes válidos hoje, lê os que ainda não foram lidos e grava as ofertas, sem conferência.
+// progresso(fração 0–1) só informa o andamento; cada encarte é gravado assim que termina de ser lido,
+// então, se for interrompido, tocar de novo continua de onde parou.
+export async function buscarOfertas(progresso) {
+  progresso(0);
+  const r = await chamarFuncao('buscar-encartes', {});
+  const { data: lidos } = await ctx.sb.from('encarte').select('hash_arquivo').like('hash_arquivo', 'tiendeo:%');
+  const jaLidos = new Set((lidos ?? []).map((l) => l.hash_arquivo));
+  const pendentes = r.encartes.filter((e) => !jaLidos.has('tiendeo:' + e.id));
+  const totalPaginas = pendentes.reduce((t, e) => t + e.paginas.length, 0);
+  let feitas = 0;
+  let novas = 0;
+  let falhas = 0;
+  progresso(totalPaginas ? 0.02 : 1);
 
-async function telaBuscarEncartes() {
-  const { esc, topo, ligarSair } = ctx;
-  $('#conteudo').innerHTML = `${topo('Muffato, Condor, Assaí e Carrefour', 'Buscar encartes')}
-    <div class="cartao"><p class="aviso" id="progresso">Procurando encartes válidos…</p><p class="erro" id="erro" hidden></p></div>
-    <button class="link" id="voltar">← Voltar</button>`;
-  ligarSair();
-  $('#voltar').onclick = telaImportarEncarte;
-  try {
-    const r = await chamarFuncao('buscar-encartes', {});
-    const { data: lidos } = await ctx.sb.from('encarte').select('hash_arquivo').like('hash_arquivo', 'tiendeo:%');
-    const jaLidos = new Set((lidos ?? []).map((l) => l.hash_arquivo));
-    busca = r.encartes.map((e) => ({ ...e, rede: reconhecerRede(e.rede), lido: jaLidos.has('tiendeo:' + e.id) }));
-    const avisos = r.erros.map((e) => `${e.rede}${e.encarte ? ` (${e.encarte})` : ''}: ${e.erro}`);
-    $('#conteudo').innerHTML = `${topo(`${busca.length} encarte(s) válidos`, 'Buscar encartes')}
-      <section class="cartao">
-        <p class="aviso">Marque os que valem a leitura. Cada página lida usa a cota da IA; os já lidos ficam de fora.</p>
-        ${avisos.map((a) => `<p class="erro">${esc(a)}</p>`).join('')}
-        <ul class="lista">
-          ${busca.map((e, i) => `<li><label class="linha-check"><input type="checkbox" class="escolha" data-i="${i}" ${e.lido ? 'disabled' : 'checked'}>
-            <span><span class="nome">${esc(e.rede)} · ${esc(e.titulo)}</span>
-            <span class="detalhe">${e.paginas.length} pág. · até ${dataCurta(e.validade_fim)}${e.lido ? ' · já lido' : ''}</span></span></label></li>`).join('')}
-        </ul>
-        <p class="aviso" id="total-paginas"></p>
-        <button class="botao" id="ler-busca">Ler selecionados</button>
-        <p class="aviso" id="progresso"></p>
-        <p class="erro" id="erro" hidden></p>
-      </section>
-      <button class="link" id="voltar">← Voltar</button>`;
-    ligarSair();
-    $('#voltar').onclick = telaImportarEncarte;
-    const contar = () => {
-      const n = escolhidos().reduce((t, e) => t + e.paginas.length, 0);
-      $('#total-paginas').textContent = `${n} página(s) a ler.`;
-    };
-    document.querySelectorAll('.escolha').forEach((c) => { c.onchange = contar; });
-    contar();
-    $('#ler-busca').onclick = lerBusca;
-  } catch (e) {
-    erroNaTela('Não foi possível buscar: ' + e.message);
-    $('#progresso').textContent = '';
-  }
-}
-
-function escolhidos() {
-  return [...document.querySelectorAll('.escolha:checked')].map((c) => busca[Number(c.dataset.i)]);
-}
-
-async function lerBusca() {
-  const lista = escolhidos();
-  if (!lista.length) { erroNaTela('Marque pelo menos um encarte.'); return; }
-  erroNaTela('');
-  $('#ler-busca').disabled = true;
-  const progresso = (t) => { $('#progresso').textContent = t; };
-  const lidos = [];
-  const avisos = [];
-  for (const [n, e] of lista.entries()) {
+  for (const e of pendentes) {
     const lido = {
-      itens: [], paginas_lidas: [], erros: [], rede: e.rede,
+      itens: [], paginas_lidas: [], erros: [], rede: reconhecerRede(e.rede),
       validade_inicio: e.validade_inicio, validade_fim: e.validade_fim,
       total_paginas: e.paginas.length, hash: 'tiendeo:' + e.id, origem: 'busca', url: e.url,
     };
     for (let k = 0; k < e.paginas.length; k += 4) {
       const bloco = e.paginas.slice(k, k + 4);
-      progresso(`Encarte ${n + 1} de ${lista.length} (${e.rede}): páginas ${k + 1}–${k + bloco.length} de ${e.paginas.length}…`);
       try {
-        const r = await chamarFuncao('ler-encarte', { mercado: e.rede, imagens: bloco, primeira_pagina: k + 1, total_paginas: e.paginas.length });
-        lido.itens.push(...r.itens.map((i) => ({ ...i, imagem_url: e.paginas[(i.pagina ?? 1) - 1] ?? null })));
-        lido.paginas_lidas.push(...r.paginas_lidas);
-        lido.erros.push(...r.erros);
+        const res = await chamarFuncao('ler-encarte', { mercado: e.rede, imagens: bloco, primeira_pagina: k + 1, total_paginas: e.paginas.length });
+        lido.itens.push(...res.itens.map((i) => ({ ...i, imagem_url: e.paginas[(i.pagina ?? 1) - 1] ?? null })));
+        lido.paginas_lidas.push(...res.paginas_lidas);
+        lido.erros.push(...res.erros);
       } catch (x) {
         lido.erros.push(...bloco.map((_, j) => ({ pagina: k + j + 1, erro: x.message })));
       }
+      feitas += bloco.length;
+      progresso(0.02 + 0.96 * (feitas / totalPaginas));
     }
-    if (lido.itens.length) lidos.push(lido);
-    else avisos.push(`${e.rede} · ${e.titulo}: nenhuma oferta lida.`);
+    // Nada lido (ex.: IA fora do ar): fica para a próxima busca. Leitura parcial é gravada.
+    if (!lido.paginas_lidas.length) { falhas++; continue; }
+    novas += await gravarEncarte(lido, lido.itens);
   }
-  progresso('');
-  $('#ler-busca').disabled = false;
-  if (!lidos.length) { erroNaTela(avisos.join(' ') || 'Nenhuma oferta lida.'); return; }
-  encarteAtual = { lidos, avisos };
-  telaConferirEncarte();
+  progresso(1);
+  return { novas, encartes: pendentes.length - falhas, falhas, ja_lidos: r.encartes.length - pendentes.length, erros_busca: r.erros };
 }
 
 // Redes cadastradas, sem repetir (Muffato Portão e Muffato Wenceslau = Muffato)
@@ -681,8 +633,53 @@ function caixaValida(c) {
   return y1 > y0 && x1 > x0 ? [y0, x0, y1, x1] : null;
 }
 
+// Grava um encarte e as ofertas dele; devolve quantas ofertas entraram (0 se o encarte já existia)
+async function gravarEncarte(lido, itens) {
+  const { sb, estado, acharProduto } = ctx;
+  const r = await sb.from('encarte').insert({
+    casa_id: estado.casaId,
+    rede: lido.rede,
+    mercado_id: estado.mercados.find((m) => m.rede === lido.rede)?.id ?? null,
+    hash_arquivo: lido.hash,
+    origem: lido.origem,
+    url_origem: lido.url,
+    validade_inicio: lido.validade_inicio,
+    validade_fim: lido.validade_fim,
+    total_paginas: lido.total_paginas,
+    paginas_lidas: lido.paginas_lidas,
+  }).select('id').single();
+  if (r.error) {
+    if (r.error.code === '23505') return 0; // já salvo
+    throw r.error;
+  }
+  const linhas = itens.filter((i) => Number(i.preco) >= 0).map((i) => ({
+    casa_id: estado.casaId,
+    encarte_id: r.data.id,
+    produto_id: acharProduto(i.produto, i.marca)?.id ?? null,
+    texto_original: i.produto,
+    marca: i.marca ?? null,
+    preco: i.preco,
+    preco_normal: i.preco_normal ?? null,
+    preco_por: i.preco_por,
+    conteudo_valor: i.conteudo_valor ?? null,
+    conteudo_unidade: i.conteudo_unidade ?? null,
+    unidades: Number.isInteger(i.unidades) && i.unidades > 0 ? i.unidades : null,
+    condicao_tipo: i.condicao_tipo ?? 'nenhuma',
+    condicao: i.condicao ?? null,
+    pagina: i.pagina ?? null,
+    categoria: i.categoria ?? null,
+    imagem_url: i.imagem_url ?? null,
+    caixa: caixaValida(i.caixa),
+  }));
+  for (let k = 0; k < linhas.length; k += 200) {
+    const rr = await sb.from('oferta').insert(linhas.slice(k, k + 200));
+    if (rr.error) throw rr.error;
+  }
+  return linhas.length;
+}
+
 async function salvarEncarte() {
-  const { sb, estado, acharProduto, numero, topo, ligarSair, telaPrecos } = ctx;
+  const { numero, topo, ligarSair, irParaOfertas } = ctx;
   const botao = $('#salvar');
   botao.disabled = true;
   botao.textContent = 'Salvando…';
@@ -702,54 +699,13 @@ async function salvarEncarte() {
 
   try {
     let total = 0;
-    for (const [li, lido] of lidos.entries()) {
-      const r = await sb.from('encarte').insert({
-        casa_id: estado.casaId,
-        rede: lido.rede,
-        mercado_id: estado.mercados.find((m) => m.rede === lido.rede)?.id ?? null,
-        hash_arquivo: lido.hash,
-        origem: lido.origem,
-        url_origem: lido.url,
-        validade_inicio: lido.validade_inicio,
-        validade_fim: lido.validade_fim,
-        total_paginas: lido.total_paginas,
-        paginas_lidas: lido.paginas_lidas,
-      }).select('id').single();
-      if (r.error) {
-        if (r.error.code === '23505') continue; // já salvo
-        throw r.error;
-      }
-      const linhas = marcados.filter((i) => i.li === li).map((i) => ({
-        casa_id: estado.casaId,
-        encarte_id: r.data.id,
-        produto_id: acharProduto(i.produto, i.marca)?.id ?? null,
-        texto_original: i.produto,
-        marca: i.marca ?? null,
-        preco: i.preco,
-        preco_normal: i.preco_normal ?? null,
-        preco_por: i.preco_por,
-        conteudo_valor: i.conteudo_valor ?? null,
-        conteudo_unidade: i.conteudo_unidade ?? null,
-        unidades: Number.isInteger(i.unidades) && i.unidades > 0 ? i.unidades : null,
-        condicao_tipo: i.condicao_tipo ?? 'nenhuma',
-        condicao: i.condicao ?? null,
-        pagina: i.pagina ?? null,
-        categoria: i.categoria ?? null,
-        imagem_url: i.imagem_url ?? null,
-        caixa: caixaValida(i.caixa),
-      }));
-      for (let k = 0; k < linhas.length; k += 200) {
-        const rr = await sb.from('oferta').insert(linhas.slice(k, k + 200));
-        if (rr.error) throw rr.error;
-      }
-      total += linhas.length;
-    }
+    for (const [li, lido] of lidos.entries()) total += await gravarEncarte(lido, marcados.filter((i) => i.li === li));
     $('#conteudo').innerHTML = `${topo([...new Set(lidos.map((l) => l.rede))].join(', '), 'Encarte salvo')}
       <div class="cartao"><p class="ok">${total} oferta(s) salvas.</p>
       <p class="aviso">Elas valem para todas as lojas da rede e aparecem na Consulta enquanto o encarte estiver válido.</p></div>
-      <button class="botao" id="voltar">Voltar para Preços</button>`;
+      <button class="botao" id="voltar">Ver ofertas</button>`;
     ligarSair();
-    $('#voltar').onclick = telaPrecos;
+    $('#voltar').onclick = irParaOfertas;
   } catch (e) {
     erroNaTela('Não foi possível salvar: ' + (e.message ?? e));
     botao.disabled = false;

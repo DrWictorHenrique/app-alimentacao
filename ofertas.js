@@ -130,6 +130,7 @@ export async function telaOfertas() {
   $('#conteudo').innerHTML = `${topo('Encartes válidos hoje', 'Ofertas')}
     <div class="cartao"><p class="aviso">Carregando ofertas…</p></div>`;
   ligarSair();
+  ligarSair();
   try {
     await carregar();
     montar();
@@ -141,18 +142,23 @@ export async function telaOfertas() {
 }
 
 // Topo e campo de pesquisa ficam fixos; só a lista é redesenhada (o teclado não fecha ao digitar)
-function montar() {
+function montar(aviso = '') {
   const { esc, topo, ligarSair } = ctx;
+  const acoes = `<button class="botao" id="buscar-ofertas">Buscar ofertas</button>
+    ${aviso ? `<p class="ok">${esc(aviso)}</p>` : ''}`;
+  const rodape = '<button class="link discreto" id="importar-manual">Importar encarte manualmente</button>';
   if (!dados.ofertas.length) {
-    $('#conteudo').innerHTML = `${topo('Encartes válidos hoje', 'Ofertas')}
-      <div class="cartao em-breve"><p class="aviso">Nenhuma oferta válida. Em Preços → Importar encarte, toque em "Buscar encartes da semana".</p></div>`;
+    $('#conteudo').innerHTML = `${topo('Encartes válidos hoje', 'Ofertas')}${acoes}
+      <div class="cartao em-breve"><p class="aviso">Nenhuma oferta válida. Toque em "Buscar ofertas" no dia das compras.</p></div>${rodape}`;
     ligarSair();
+    ligarAcoes();
     return;
   }
-  $('#conteudo').innerHTML = `${topo('Encartes válidos hoje', 'Ofertas')}
+  $('#conteudo').innerHTML = `${topo('Encartes válidos hoje', 'Ofertas')}${acoes}
     <input type="search" id="busca-ofertas" class="busca" placeholder="Pesquisar: carne, cerveja, Heineken…" value="${esc(filtro.busca)}" autocomplete="off" enterkeyhint="search">
-    <div id="corpo-ofertas"></div>`;
+    <div id="corpo-ofertas"></div>${rodape}`;
   ligarSair();
+  ligarAcoes();
   const campo = $('#busca-ofertas');
   campo.oninput = () => { filtro.busca = campo.value; guardarFiltro(); desenhar(); };
   campo.onkeydown = (ev) => { if (ev.key === 'Enter') campo.blur(); };
@@ -215,6 +221,50 @@ function desenhar() {
       img.onerror = () => { img.closest('.foto').classList.add('sem-foto'); img.remove(); };
     }
   });
+}
+
+function ligarAcoes() {
+  $('#buscar-ofertas').onclick = executarBusca;
+  $('#importar-manual').onclick = ctx.telaImportarEncarte;
+}
+
+// ---------- Buscar ofertas: tela de carregamento ----------
+
+const FRASES = ['Procurando ofertas…', 'Abrindo os encartes…', 'Lendo os preços…', 'Comparando com o que vocês pagam…', 'Separando as melhores…', 'Quase lá…'];
+
+async function executarBusca() {
+  const tela = document.createElement('div');
+  tela.className = 'carregamento';
+  tela.setAttribute('role', 'status');
+  tela.innerHTML = `<div class="carrinho" aria-hidden="true">🛒</div>
+    <p class="frase">${FRASES[0]}</p>
+    <div class="barra"><span></span></div>
+    <p class="aviso">Pode levar alguns minutos. Mantenha o app aberto.</p>`;
+  document.body.appendChild(tela);
+  document.body.style.overflow = 'hidden';
+  let i = 0;
+  const giro = setInterval(() => { i = (i + 1) % FRASES.length; tela.querySelector('.frase').textContent = FRASES[i]; }, 3500);
+  let trava = null; // mantém a tela acesa enquanto lê
+  try { trava = await navigator.wakeLock?.request('screen'); } catch { /* sem suporte */ }
+  const barra = tela.querySelector('.barra span');
+
+  let aviso = '';
+  try {
+    const r = await ctx.buscarOfertas((f) => { barra.style.width = `${Math.round(f * 100)}%`; });
+    await carregar();
+    aviso = r.novas ? `${r.novas} ofertas novas.` : 'Nenhum encarte novo: as ofertas já estavam atualizadas.';
+    if (r.falhas) aviso += ` ${r.falhas} encarte(s) não puderam ser lidos agora; toque de novo mais tarde.`;
+  } catch (e) {
+    aviso = 'Não foi possível concluir: ' + e.message + ' O que já foi lido ficou salvo; toque de novo para continuar.';
+    try { await carregar(); } catch { /* mantém a lista anterior */ }
+  } finally {
+    clearInterval(giro);
+    try { await trava?.release(); } catch { /* ok */ }
+    tela.remove();
+    document.body.style.overflow = '';
+  }
+  montar(aviso);
+  window.scrollTo(0, 0);
 }
 
 const ROTULO_CONDICAO = { cliente_mercado: 'Só cliente cadastrado', ativar_app: 'Ativar no app', leve_pague: 'Leve/pague' };
