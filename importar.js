@@ -526,7 +526,7 @@ async function lerBusca() {
       progresso(`Encarte ${n + 1} de ${lista.length} (${e.rede}): páginas ${k + 1}–${k + bloco.length} de ${e.paginas.length}…`);
       try {
         const r = await chamarFuncao('ler-encarte', { mercado: e.rede, imagens: bloco, primeira_pagina: k + 1, total_paginas: e.paginas.length });
-        lido.itens.push(...r.itens);
+        lido.itens.push(...r.itens.map((i) => ({ ...i, imagem_url: e.paginas[(i.pagina ?? 1) - 1] ?? null })));
         lido.paginas_lidas.push(...r.paginas_lidas);
         lido.erros.push(...r.erros);
       } catch (x) {
@@ -674,6 +674,13 @@ function telaConferirEncarte() {
   $('#salvar').onclick = salvarEncarte;
 }
 
+// [ymin, xmin, ymax, xmax] de 0 a 1000, para recortar a foto do produto na página
+function caixaValida(c) {
+  if (!Array.isArray(c) || c.length !== 4 || !c.every((v) => Number.isFinite(v) && v >= 0 && v <= 1000)) return null;
+  const [y0, x0, y1, x1] = c.map(Math.round);
+  return y1 > y0 && x1 > x0 ? [y0, x0, y1, x1] : null;
+}
+
 async function salvarEncarte() {
   const { sb, estado, acharProduto, numero, topo, ligarSair, telaPrecos } = ctx;
   const botao = $('#salvar');
@@ -727,6 +734,9 @@ async function salvarEncarte() {
         condicao_tipo: i.condicao_tipo ?? 'nenhuma',
         condicao: i.condicao ?? null,
         pagina: i.pagina ?? null,
+        categoria: i.categoria ?? null,
+        imagem_url: i.imagem_url ?? null,
+        caixa: caixaValida(i.caixa),
       }));
       for (let k = 0; k < linhas.length; k += 200) {
         const rr = await sb.from('oferta').insert(linhas.slice(k, k + 200));

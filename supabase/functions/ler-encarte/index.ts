@@ -134,6 +134,8 @@ const ESQUEMA = {
           unidades: { type: 'INTEGER', nullable: true, description: 'quantas unidades vêm na embalagem vendida: pack com 12 latas = 12; produto avulso = 1' },
           condicao_tipo: { type: 'STRING', enum: ['nenhuma', 'cliente_mercado', 'ativar_app', 'leve_pague'] },
           condicao: { type: 'STRING', nullable: true, description: 'a exigência em poucas palavras, ex.: leve 3 pague 2' },
+          categoria: { type: 'STRING', enum: ['hortifruti', 'carnes', 'frios e laticínios', 'mercearia', 'padaria', 'congelados', 'bebidas', 'bebidas alcoólicas', 'higiene', 'limpeza', 'utilidades', 'outros'] },
+          caixa: { type: 'ARRAY', nullable: true, items: { type: 'INTEGER' }, description: '[ymin, xmin, ymax, xmax] da foto do produto com o preço, de 0 a 1000 na página' },
         },
         required: ['produto', 'preco', 'preco_por', 'condicao_tipo'],
       },
@@ -155,6 +157,7 @@ function instrucao(mercado, apenasVinhos) {
     'Mantenha no nome do produto o que o diferencia: sem álcool, zero álcool, zero açúcar, diet, light, integral, desnatado, sem lactose.',
     'Quando houver dois preços, use o menor em "preco" e o maior (riscado ou menor) em "preco_normal".',
     'condicao_tipo: "cliente_mercado" quando o preço exige cadastro, cartão ou selo de cliente do mercado (ex.: "Cliente Condor", "Pague só"); "ativar_app" quando exige ativar a oferta no aplicativo; "leve_pague" para leve X pague Y ou desconto na segunda unidade; "nenhuma" quando o preço vale para todos. Títulos e faixas da página (ex.: "Baixou Ativou Ganhou") não são condição.',
+    'Em "caixa", marque o retângulo que envolve a foto do produto e o seu preço, em coordenadas de 0 a 1000 da página: [ymin, xmin, ymax, xmax].',
     'Não invente: se um dado não estiver legível, deixe nulo. Datas no formato AAAA-MM-DD; o ano atual é ' + new Date().getFullYear() + '.',
   ].join('\n');
 }

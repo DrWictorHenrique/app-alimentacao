@@ -1,0 +1,242 @@
+// Aba Ofertas: o que está em promoção agora, por rede, com a foto do produto recortada do encarte.
+// Quando não há foto (encarte importado à mão), mostra um ícone da categoria.
+
+let ctx;
+export function configurarOfertas(c) { ctx = c; }
+
+const $ = (sel) => document.querySelector(sel);
+let dados = null; // { ofertas, ultimos }
+const filtro = { rede: 'Todas', categoria: 'Todas', ordem: 'destaques' };
+
+// ---------- ícones (sem custo, sem imagem para guardar) ----------
+
+const ICONE_CATEGORIA = {
+  hortifruti: '🥦', carnes: '🥩', 'frios e laticínios': '🧀', mercearia: '🥫', padaria: '🥖',
+  congelados: '🧊', bebidas: '🧃', 'bebidas alcoólicas': '🍺', higiene: '🧴', limpeza: '🧽',
+  utilidades: '🍳', outros: '🛒',
+};
+// Palavra no nome do produto -> [ícone, categoria]
+const PALAVRAS = [
+  ['cerveja', '🍺', 'bebidas alcoólicas'], ['chopp', '🍺', 'bebidas alcoólicas'], ['vinho', '🍷', 'bebidas alcoólicas'],
+  ['espumante', '🥂', 'bebidas alcoólicas'], ['whisky', '🥃', 'bebidas alcoólicas'], ['vodka', '🥃', 'bebidas alcoólicas'],
+  ['refrigerante', '🥤', 'bebidas'], ['suco', '🧃', 'bebidas'], ['agua', '💧', 'bebidas'], ['cafe', '☕', 'mercearia'],
+  ['cha', '🍵', 'bebidas'], ['leite', '🥛', 'frios e laticínios'], ['iogurte', '🥛', 'frios e laticínios'],
+  ['queijo', '🧀', 'frios e laticínios'], ['manteiga', '🧈', 'frios e laticínios'], ['presunto', '🥓', 'frios e laticínios'],
+  ['bacon', '🥓', 'carnes'], ['frango', '🍗', 'carnes'], ['peito', '🍗', 'carnes'], ['coxa', '🍗', 'carnes'],
+  ['peixe', '🐟', 'carnes'], ['tilapia', '🐟', 'carnes'], ['salmao', '🐟', 'carnes'], ['camarao', '🦐', 'carnes'],
+  ['linguica', '🌭', 'carnes'], ['salsicha', '🌭', 'carnes'], ['bovin', '🥩', 'carnes'], ['carne', '🥩', 'carnes'],
+  ['picanha', '🥩', 'carnes'], ['alcatra', '🥩', 'carnes'], ['patinho', '🥩', 'carnes'], ['costela', '🥩', 'carnes'],
+  ['suin', '🥩', 'carnes'], ['ovo', '🥚', 'mercearia'], ['arroz', '🍚', 'mercearia'], ['feijao', '🫘', 'mercearia'],
+  ['macarrao', '🍝', 'mercearia'], ['massa', '🍝', 'mercearia'], ['azeite', '🫒', 'mercearia'], ['oleo', '🫗', 'mercearia'],
+  ['acucar', '🍬', 'mercearia'], ['chocolate', '🍫', 'mercearia'], ['biscoito', '🍪', 'mercearia'], ['bolacha', '🍪', 'mercearia'],
+  ['panetone', '🍞', 'padaria'], ['pao', '🍞', 'padaria'], ['bolo', '🍰', 'padaria'], ['pizza', '🍕', 'congelados'],
+  ['lasanha', '🍝', 'congelados'], ['sorvete', '🍨', 'congelados'], ['batata', '🥔', 'hortifruti'], ['tomate', '🍅', 'hortifruti'],
+  ['cebola', '🧅', 'hortifruti'], ['alho', '🧄', 'hortifruti'], ['banana', '🍌', 'hortifruti'], ['maca', '🍎', 'hortifruti'],
+  ['laranja', '🍊', 'hortifruti'], ['uva', '🍇', 'hortifruti'], ['morango', '🍓', 'hortifruti'], ['abacaxi', '🍍', 'hortifruti'],
+  ['melancia', '🍉', 'hortifruti'], ['limao', '🍋', 'hortifruti'], ['cenoura', '🥕', 'hortifruti'], ['alface', '🥬', 'hortifruti'],
+  ['brocolis', '🥦', 'hortifruti'], ['sabao', '🧼', 'limpeza'], ['detergente', '🧽', 'limpeza'], ['amaciante', '🧺', 'limpeza'],
+  ['desinfetante', '🧽', 'limpeza'], ['papel higienico', '🧻', 'higiene'], ['shampoo', '🧴', 'higiene'], ['sabonete', '🧼', 'higiene'],
+  ['creme dental', '🪥', 'higiene'], ['fralda', '👶', 'higiene'], ['racao', '🐾', 'outros'],
+];
+
+function classificar(o) {
+  const n = ctx.normalizar(o.texto_original);
+  const achado = PALAVRAS.find(([p]) => new RegExp(`(^|\\s)${p}`).test(n));
+  const categoria = o.categoria ?? achado?.[2] ?? 'outros';
+  return { categoria, icone: achado?.[1] ?? ICONE_CATEGORIA[categoria] ?? '🛒' };
+}
+
+// ---------- preços ----------
+
+// Preço por kg, L ou un
+function precoBase(o) {
+  if (['kg', 'L', 'un'].includes(o.preco_por)) return { valor: Number(o.preco), base: o.preco_por };
+  const fator = { g: 0.001, ml: 0.001, kg: 1, L: 1, un: 1 }[o.conteudo_unidade];
+  const base = { g: 'kg', kg: 'kg', ml: 'L', L: 'L', un: 'un' }[o.conteudo_unidade];
+  if (!fator || !(Number(o.conteudo_valor) > 0)) return null;
+  return { valor: Number(o.preco) / (Number(o.conteudo_valor) * fator), base };
+}
+
+// Produto já comprado por vocês que corresponde à oferta (mesmo nome; mesma marca, se o produto tiver marca)
+function produtoDaOferta(o) {
+  if (o.produto_id) return ctx.estado.produtos.find((p) => p.id === o.produto_id) ?? null;
+  const nome = ctx.normalizar(o.texto_original);
+  const marca = ctx.normalizar(o.marca);
+  const candidatos = ctx.estado.produtos.filter((p) => {
+    const pn = ctx.normalizar(p.nome_canonico);
+    return (nome === pn || nome.startsWith(pn + ' ')) && (!p.marca || ctx.normalizar(p.marca) === marca);
+  });
+  return candidatos.sort((a, b) => b.nome_canonico.length - a.nome_canonico.length || (b.marca ? 1 : 0) - (a.marca ? 1 : 0))[0] ?? null;
+}
+
+// Lojas cadastradas da rede, para dizer onde comprar
+function lojasDaRede(rede) {
+  return ctx.estado.mercados.filter((m) => m.rede === rede).map((m) => m.unidade).filter((u) => u && u !== '—');
+}
+
+// ---------- carregar ----------
+
+async function carregar() {
+  const [rOf, rUl] = await Promise.all([
+    ctx.sb.from('oferta_vigente')
+      .select('id, texto_original, marca, preco, preco_normal, preco_por, conteudo_valor, conteudo_unidade, unidades, condicao_tipo, condicao, pagina, categoria, imagem_url, caixa, produto_id, rede, mercado_id, validade_fim')
+      .order('validade_fim', { ascending: true })
+      .limit(1000),
+    ctx.sb.from('ultimo_preco_por_mercado').select('produto_id, mercado_id, preco_normalizado, data_preco'),
+  ]);
+  if (rOf.error) throw rOf.error;
+  const ultimos = rUl.data ?? [];
+
+  const ofertas = rOf.data.map((o) => {
+    const { categoria, icone } = classificar(o);
+    const pb = precoBase(o);
+    const produto = produtoDaOferta(o);
+    // Menor preço que vocês já pagaram pelo produto (por kg, L ou un)
+    let pago = null;
+    if (produto && pb && produto.unidade_base === pb.base) {
+      const linhas = ultimos.filter((u) => u.produto_id === produto.id);
+      const menor = linhas.sort((a, b) => a.preco_normalizado - b.preco_normalizado)[0];
+      if (menor) pago = { valor: Number(menor.preco_normalizado), data: menor.data_preco, rede: ctx.nomeMercado(menor.mercado_id) };
+    }
+    const chave = `${ctx.normalizar(o.texto_original)}|${ctx.normalizar(o.marca)}`;
+    return { ...o, rede: o.rede ?? ctx.nomeMercado(o.mercado_id), categoria, icone, pb, produto, pago, chave };
+  });
+
+  // Mesmo produto em mais de uma rede: marca o mais barato
+  const grupos = new Map();
+  for (const o of ofertas) if (o.pb) grupos.set(o.chave, [...(grupos.get(o.chave) ?? []), o]);
+  for (const lista of grupos.values()) {
+    const redes = new Set(lista.map((o) => o.rede));
+    if (redes.size < 2) continue;
+    const menor = Math.min(...lista.map((o) => o.pb.valor));
+    for (const o of lista) o.comparado = { maisBarato: o.pb.valor === menor, redes: redes.size };
+  }
+  dados = { ofertas };
+}
+
+// ---------- tela ----------
+
+export async function telaOfertas() {
+  const { topo, ligarSair } = ctx;
+  $('#conteudo').innerHTML = `${topo('Encartes válidos hoje', 'Ofertas')}
+    <div class="cartao"><p class="aviso">Carregando ofertas…</p></div>`;
+  ligarSair();
+  try {
+    await carregar();
+    desenhar();
+  } catch (e) {
+    $('#conteudo').innerHTML = `${topo('Encartes válidos hoje', 'Ofertas')}
+      <div class="cartao"><p class="erro">${ctx.esc(e.message)}</p></div>`;
+    ligarSair();
+  }
+}
+
+function desenhar() {
+  const { esc, topo, ligarSair } = ctx;
+  const todas = dados.ofertas;
+  if (!todas.length) {
+    $('#conteudo').innerHTML = `${topo('Encartes válidos hoje', 'Ofertas')}
+      <div class="cartao em-breve"><p class="aviso">Nenhuma oferta válida. Em Preços → Importar encarte, toque em "Buscar encartes da semana".</p></div>`;
+    ligarSair();
+    return;
+  }
+  const redes = ['Todas', ...new Set(todas.map((o) => o.rede).sort((a, b) => a.localeCompare(b, 'pt-BR')))];
+  const doFiltroRede = todas.filter((o) => filtro.rede === 'Todas' || o.rede === filtro.rede);
+  const categorias = ['Todas', ...new Set(doFiltroRede.map((o) => o.categoria).sort((a, b) => a.localeCompare(b, 'pt-BR')))];
+  if (!categorias.includes(filtro.categoria)) filtro.categoria = 'Todas';
+  let lista = doFiltroRede.filter((o) => filtro.categoria === 'Todas' || o.categoria === filtro.categoria);
+
+  const economia = (o) => (o.pago && o.pb ? (o.pago.valor - o.pb.valor) / o.pago.valor : null);
+  const desconto = (o) => (o.preco_normal > o.preco ? (o.preco_normal - o.preco) / o.preco_normal : 0);
+  if (filtro.ordem === 'destaques') {
+    const peso = (o) => (economia(o) ?? -1) * 10 + (o.comparado?.maisBarato ? 1 : 0) + desconto(o);
+    lista = [...lista].sort((a, b) => peso(b) - peso(a));
+  } else if (filtro.ordem === 'vence') {
+    lista = [...lista].sort((a, b) => (a.validade_fim ?? '9').localeCompare(b.validade_fim ?? '9'));
+  } else {
+    lista = [...lista].sort((a, b) => ctx.normalizar(a.texto_original).localeCompare(ctx.normalizar(b.texto_original)));
+  }
+  const compradas = lista.filter((o) => o.pago).length;
+
+  const chips = (nome, valores, atual, rotulo = (v) => v) => `<div class="chips" role="group" aria-label="${nome}">
+    ${valores.map((v) => `<button class="chip" data-filtro="${nome}" data-valor="${esc(v)}" ${v === atual ? 'aria-pressed="true"' : 'aria-pressed="false"'}>${esc(rotulo(v))}</button>`).join('')}</div>`;
+
+  $('#conteudo').innerHTML = `${topo(`${lista.length} ofertas${compradas ? ` · ${compradas} de produtos que vocês compram` : ''}`, 'Ofertas')}
+    ${chips('rede', redes, filtro.rede)}
+    ${chips('categoria', categorias, filtro.categoria, (c) => (c === 'Todas' ? 'Todas' : `${ICONE_CATEGORIA[c] ?? ''} ${ctx.titulo(c)}`))}
+    ${chips('ordem', ['destaques', 'vence', 'nome'], filtro.ordem, (v) => ({ destaques: 'Destaques', vence: 'Vence antes', nome: 'A–Z' }[v]))}
+    <div class="grade-ofertas">${lista.map(cartaoOferta).join('')}</div>`;
+  ligarSair();
+
+  document.querySelectorAll('.chip').forEach((b) => {
+    b.onclick = () => { filtro[b.dataset.filtro] = b.dataset.valor; desenhar(); window.scrollTo(0, 0); };
+  });
+  document.querySelectorAll('img.recorte').forEach((img) => {
+    if (img.complete && img.naturalWidth) recortar(img);
+    else {
+      img.onload = () => recortar(img);
+      img.onerror = () => { img.closest('.foto').classList.add('sem-foto'); img.remove(); };
+    }
+  });
+}
+
+const ROTULO_CONDICAO = { cliente_mercado: 'Só cliente cadastrado', ativar_app: 'Ativar no app', leve_pague: 'Leve/pague' };
+
+function cartaoOferta(o) {
+  const { esc, brl } = ctx;
+  const nome = ctx.titulo(o.texto_original);
+  const tamanho = o.conteudo_valor ? `${String(Number(o.conteudo_valor)).replace('.', ',')} ${o.conteudo_unidade}` : '';
+  const porUnidade = o.unidades > 1 ? `${o.unidades} un. · ${brl(o.preco / o.unidades)} cada` : '';
+  const porBase = o.pb && o.preco_por === 'embalagem' ? `${brl(o.pb.valor)}/${o.pb.base}` : '';
+  const sufixo = o.preco_por === 'embalagem' ? '' : `/${o.preco_por}`;
+  const lojas = lojasDaRede(o.rede);
+  const temFoto = o.imagem_url && Array.isArray(o.caixa) && o.caixa.length === 4;
+
+  let comparacao = '';
+  if (o.pago) {
+    const dif = (o.pago.valor - o.pb.valor) / o.pago.valor;
+    comparacao = dif > 0.005
+      ? `<p class="compara bom">${Math.round(dif * 100)}% abaixo do que vocês pagaram (${brl(o.pago.valor)}/${o.pb.base} em ${ctx.dataBR(o.pago.data)})</p>`
+      : `<p class="compara">Vocês já pagaram ${brl(o.pago.valor)}/${o.pb.base} no ${esc(o.pago.rede)}</p>`;
+  }
+
+  return `<article class="oferta-card">
+    <div class="foto${temFoto ? '' : ' sem-foto'}" data-icone="${o.icone}">
+      ${temFoto ? `<img class="recorte" src="${esc(o.imagem_url)}" data-caixa="${o.caixa.join(',')}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}
+      ${o.comparado?.maisBarato ? '<span class="etiqueta">Mais barato</span>' : ''}
+    </div>
+    <div class="info">
+      <p class="rede">${esc(o.rede)}</p>
+      <p class="nome">${esc(nome)}</p>
+      <p class="detalhe">${[o.marca && esc(o.marca), tamanho && esc(tamanho)].filter(Boolean).join(' · ')}</p>
+      <p class="preco">${brl(o.preco)}<span>${esc(sufixo)}</span></p>
+      ${o.preco_normal > o.preco ? `<p class="detalhe"><s>${brl(o.preco_normal)}</s></p>` : ''}
+      ${porUnidade || porBase ? `<p class="detalhe">${[porUnidade, porBase].filter(Boolean).map(esc).join(' · ')}</p>` : ''}
+      ${o.condicao_tipo && o.condicao_tipo !== 'nenhuma' ? `<p class="condicao">${esc(o.condicao || ROTULO_CONDICAO[o.condicao_tipo])}</p>` : ''}
+      ${comparacao}
+      <p class="onde">${lojas.length ? `Em todas as lojas, inclusive ${esc(lojas.join(' e '))}` : 'Em todas as lojas da rede'}${o.validade_fim ? ` · até ${ctx.dataBR(o.validade_fim)}` : ''}</p>
+    </div>
+  </article>`;
+}
+
+// Mostra só a parte da página do encarte em que está o produto
+function recortar(img) {
+  const caixa = img.closest('.foto');
+  const [y0, x0, y1, x1] = img.dataset.caixa.split(',').map(Number);
+  const W = img.naturalWidth;
+  const H = img.naturalHeight;
+  const margem = 10; // um pouco de folga em volta (em milésimos)
+  const bx = Math.max(0, x0 - margem) / 1000 * W;
+  const by = Math.max(0, y0 - margem) / 1000 * H;
+  const bw = (Math.min(1000, x1 + margem) / 1000 * W) - bx;
+  const bh = (Math.min(1000, y1 + margem) / 1000 * H) - by;
+  const cw = caixa.clientWidth;
+  const ch = caixa.clientHeight;
+  const s = Math.min(cw / bw, ch / bh);
+  img.style.width = `${W * s}px`;
+  img.style.height = `${H * s}px`;
+  img.style.left = `${(cw - bw * s) / 2 - bx * s}px`;
+  img.style.top = `${(ch - bh * s) / 2 - by * s}px`;
+  img.style.clipPath = `inset(${by * s}px ${(W - bx - bw) * s}px ${(H - by - bh) * s}px ${bx * s}px)`;
+  img.classList.add('pronta');
+}

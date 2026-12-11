@@ -1,6 +1,7 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
-import { configurarImportacao, telaLerNota, telaImportarEncarte } from './importar.js?v=3';
+import { configurarImportacao, telaLerNota, telaImportarEncarte } from './importar.js?v=4';
+import { configurarOfertas, telaOfertas } from './ofertas.js?v=4';
 
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 
@@ -144,9 +145,10 @@ const ICONES = {
   lista: '<path d="M10 6h10M10 12h10M10 18h10"/><path d="M4 6l1.5 1.5L8 5M4 12l1.5 1.5L8 11M4 18l1.5 1.5L8 17"/>',
   precos: '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/>',
   consulta: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
+  ofertas: '<path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.4 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z"/>',
 };
 const ABAS = [
-  ['cardapio', 'Cardápio'], ['despensa', 'Despensa'], ['lista', 'Lista'], ['precos', 'Preços'], ['consulta', 'Consulta'],
+  ['cardapio', 'Cardápio'], ['despensa', 'Despensa'], ['lista', 'Lista'], ['ofertas', 'Ofertas'], ['precos', 'Preços'], ['consulta', 'Consulta'],
 ];
 
 function telaPrincipal() {
@@ -158,7 +160,7 @@ function telaPrincipal() {
   app.querySelectorAll('nav.abas button').forEach((b) => {
     b.onclick = () => { estado.aba = b.dataset.aba; telaPrincipal(); };
   });
-  const telas = { cardapio: telaEmBreve, despensa: telaEmBreve, lista: telaEmBreve, precos: telaPrecos, consulta: telaConsulta };
+  const telas = { cardapio: telaEmBreve, despensa: telaEmBreve, lista: telaEmBreve, ofertas: telaOfertas, precos: telaPrecos, consulta: telaConsulta };
   telas[estado.aba]();
 }
 
@@ -480,6 +482,7 @@ configurarImportacao({
   sb, estado, esc, brl, numero, topo, ligarSair, telaPrecos, acharProduto, carregarProdutos, carregarMercados,
   normalizar, titulo, nomeProduto,
 });
+configurarOfertas({ sb, estado, esc, brl, topo, ligarSair, normalizar, titulo, nomeMercado, dataBR });
 
 // ---------- modo offline básico ----------
 
