@@ -86,3 +86,11 @@ where current_date between coalesce(e.validade_inicio, current_date) and coalesc
 revoke all on public.oferta_vigente from anon;
 revoke insert, update, delete, truncate, references, trigger on public.oferta_vigente from authenticated;
 grant select on public.oferta_vigente to authenticated;
+
+-- Foto (recorte da página do encarte) e categoria de cada oferta
+alter table public.oferta add column if not exists imagem_url text;
+alter table public.oferta add column if not exists caixa smallint[];
+alter table public.oferta add column if not exists categoria text;
+alter table public.oferta add constraint oferta_caixa_check check (caixa is null or array_length(caixa, 1) = 4);
+alter table public.oferta add constraint oferta_imagem_url_check check (imagem_url is null or imagem_url like 'https://pt-br-media-publications.shopfully.cloud/%');
+-- (a view oferta_vigente foi recriada igual à anterior para incluir as colunas novas)
