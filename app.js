@@ -1,7 +1,8 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { configurarImportacao, telaLerNota, telaImportarEncarte, buscarOfertas } from './importar.js?v=6';
-import { configurarOfertas, telaOfertas } from './ofertas.js?v=7';
+import { configurarLista, telaLista } from './lista.js?v=8';
+import { configurarOfertas, telaOfertas } from './ofertas.js?v=8';
 
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 
@@ -164,7 +165,7 @@ function telaPrincipal() {
   app.querySelectorAll('nav.abas button').forEach((b) => {
     b.onclick = () => { estado.aba = b.dataset.aba; guardar('aba', estado.aba); telaPrincipal(); };
   });
-  const telas = { cardapio: telaEmBreve, despensa: telaEmBreve, lista: telaEmBreve, ofertas: telaOfertas, precos: telaPrecos, consulta: telaConsulta };
+  const telas = { cardapio: telaEmBreve, despensa: telaEmBreve, lista: telaLista, ofertas: telaOfertas, precos: telaPrecos, consulta: telaConsulta };
   telas[estado.aba]();
 }
 
@@ -493,6 +494,7 @@ configurarImportacao({
   sb, estado, esc, brl, numero, topo, ligarSair, telaPrecos, acharProduto, carregarProdutos, carregarMercados,
   normalizar, titulo, nomeProduto, irParaOfertas: () => { estado.aba = 'ofertas'; guardar('aba', 'ofertas'); telaPrincipal(); },
 });
+configurarLista({ sb, estado, esc, brl, topo, ligarSair, normalizar, titulo, dataBR, irParaOfertas: () => { estado.aba = 'ofertas'; guardar('aba', 'ofertas'); telaPrincipal(); } });
 configurarOfertas({ sb, estado, esc, brl, topo, ligarSair, normalizar, titulo, nomeMercado, dataBR, buscarOfertas, telaImportarEncarte });
 
 // ---------- modo offline básico ----------

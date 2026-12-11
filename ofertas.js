@@ -20,11 +20,11 @@ const LOGOS = [
   ['carrefour', LOGO + 'logo_carrefour_transparent_webp.webp?modified=1719447074'],
   ['festval', LOGO + 'logo_festval_transparent_webp.webp?modified=1719456564'],
 ];
-const logoDaRede = (rede) => LOGOS.find(([chave]) => ctx.normalizar(rede).includes(chave))?.[1] ?? null;
+export const logoDaRede = (rede) => LOGOS.find(([chave]) => ctx.normalizar(rede).includes(chave))?.[1] ?? null;
 
 // ---------- ícones (sem custo, sem imagem para guardar) ----------
 
-const ICONE_CATEGORIA = {
+export const ICONE_CATEGORIA = {
   hortifruti: '🥦', carnes: '🥩', 'frios e laticínios': '🧀', mercearia: '🥫', padaria: '🥖',
   congelados: '🧊', bebidas: '🧃', 'bebidas alcoólicas': '🍺', higiene: '🧴', limpeza: '🧽',
   utilidades: '🍳', outros: '🛒',
@@ -121,6 +121,18 @@ async function carregar() {
     for (const o of lista) o.comparado = { maisBarato: o.pb.valor === menor, redes: redes.size };
   }
   dados = { ofertas };
+}
+
+// Para a lista de compras: as ofertas válidas (carrega uma vez por abertura)
+export async function ofertasAtuais() {
+  if (!dados) await carregar();
+  return dados.ofertas;
+}
+export function pesquisarOfertas(texto) {
+  filtro.busca = texto;
+  filtro.rede = 'Todas';
+  filtro.categoria = 'Todas';
+  guardarFiltro();
 }
 
 // ---------- tela ----------
@@ -307,7 +319,7 @@ function cartaoOferta(o) {
 }
 
 // Mostra só a parte da página do encarte em que está o produto
-function recortar(img) {
+export function recortar(img) {
   const caixa = img.closest('.foto');
   const [y0, x0, y1, x1] = img.dataset.caixa.split(',').map(Number);
   const W = img.naturalWidth;

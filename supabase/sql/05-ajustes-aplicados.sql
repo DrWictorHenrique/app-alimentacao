@@ -94,3 +94,21 @@ alter table public.oferta add column if not exists categoria text;
 alter table public.oferta add constraint oferta_caixa_check check (caixa is null or array_length(caixa, 1) = 4);
 alter table public.oferta add constraint oferta_imagem_url_check check (imagem_url is null or imagem_url like 'https://pt-br-media-publications.shopfully.cloud/%');
 -- (a view oferta_vigente foi recriada igual à anterior para incluir as colunas novas)
+
+-- Lista de compras da casa
+create table if not exists public.lista_item (
+  id uuid primary key default gen_random_uuid(),
+  casa_id uuid not null references public.casa(id) on delete cascade,
+  texto text not null check (length(trim(texto)) between 1 and 120),
+  comprado boolean not null default false,
+  criado_em timestamptz not null default now(),
+  comprado_em timestamptz
+);
+create index if not exists lista_item_casa_idx on public.lista_item (casa_id, comprado);
+alter table public.lista_item enable row level security;
+create policy "membros da casa" on public.lista_item for all to authenticated
+  using (casa_id in (select private.minhas_casas()))
+  with check (casa_id in (select private.minhas_casas()));
+revoke all on public.lista_item from anon;
+revoke all on public.lista_item from authenticated;
+grant select, insert, update, delete on public.lista_item to authenticated;

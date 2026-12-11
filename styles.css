@@ -190,3 +190,48 @@ nav.abas button { min-width: 0; }
 .carregamento .barra span { display: block; height: 100%; width: 0; background: var(--verde); border-radius: 4px; transition: width .6s ease; }
 @keyframes rolar { 0%, 100% { transform: translateX(-28px) rotate(-4deg); } 50% { transform: translateX(28px) rotate(4deg); } }
 @media (prefers-reduced-motion: reduce) { .carregamento .carrinho { animation: none; } }
+
+/* ---------- Lista de compras ---------- */
+.adicionar { display: grid; grid-template-columns: minmax(0, 1fr) 52px; gap: 8px; position: sticky; top: 8px; z-index: 5; }
+.adicionar input { min-height: 50px; padding: 10px 14px; border: 1px solid var(--borda); border-radius: 12px; background: #FFFFFF; font-size: 16px; box-shadow: 0 2px 8px rgba(0,0,0,.05); }
+.adicionar .botao { min-height: 50px; padding: 0; font-size: 26px; line-height: 1; }
+.onde-ir h2, .titulo-comprados h2 { margin: 0; }
+.ranking { display: flex; gap: 10px; overflow-x: auto; scrollbar-width: none; }
+.rede-rank { flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 12px; border: 1px solid var(--borda); border-radius: 12px; background: #FFFFFF; font-size: 12px; color: var(--texto-2); }
+.rede-rank:first-child { border: 2px solid var(--verde); }
+.logo-mini { height: 22px; width: auto; max-width: 96px; object-fit: contain; object-position: left center; display: block; }
+.logo-micro { height: 16px; width: auto; max-width: 56px; object-fit: contain; display: block; }
+.nome-rede { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--verde); }
+.itens-lista { padding-top: 4px; padding-bottom: 4px; }
+.item-lista { border-bottom: 1px solid var(--linha); }
+.item-lista:last-child { border-bottom: 0; }
+.linha-item { display: flex; align-items: center; gap: 10px; min-height: 60px; }
+.check { flex-shrink: 0; width: 28px; height: 28px; border-radius: 50%; border: 2px solid #B8C0BB; background: #FFFFFF; color: #FFFFFF; font-size: 15px; font-weight: 700; cursor: pointer; padding: 0; }
+.check.marcado { background: var(--verde); border-color: var(--verde); }
+.texto-item { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; background: none; border: 0; padding: 8px 0; text-align: left; cursor: pointer; }
+.texto-item:disabled { cursor: default; color: inherit; }
+.texto-item .nome { font-size: 16px; font-weight: 600; }
+.texto-item .resumo { font-size: 12px; color: var(--texto-2); }
+.com-oferta .texto-item .resumo { color: var(--verde); font-weight: 600; }
+.redes-item { display: flex; gap: 8px; align-items: center; }
+.remover { flex-shrink: 0; width: 36px; height: 36px; border: 0; background: none; color: #9AA39E; font-size: 22px; cursor: pointer; }
+.carrossel { display: flex; gap: 10px; overflow-x: auto; padding: 2px 0 14px; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.carrossel::-webkit-scrollbar { display: none; }
+.mini { flex: 0 0 148px; scroll-snap-align: start; background: #FFFFFF; border: 1px solid var(--borda); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; }
+.mini .foto { position: relative; height: 104px; overflow: hidden; background: #FFFFFF; border-bottom: 1px solid var(--linha); }
+.mini .foto img { position: absolute; max-width: none; opacity: 0; transition: opacity .2s; }
+.mini .foto img.pronta { opacity: 1; }
+.mini .foto.sem-foto { background: var(--verde-claro); display: flex; align-items: center; justify-content: center; }
+.mini .foto.sem-foto::before { content: attr(data-icone); font-size: 44px; }
+.mini .etiqueta { position: absolute; top: 6px; left: 6px; background: var(--verde); color: #FFFFFF; font-size: 11px; font-weight: 700; border-radius: 999px; padding: 2px 8px; }
+.mini .info { padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 2px; }
+.mini p { margin: 0; }
+.mini .nome { font-size: 13px; font-weight: 600; line-height: 1.25; }
+.mini .detalhe { font-size: 11px; color: var(--texto-2); }
+.mini .preco { font-size: 18px; font-weight: 700; margin-top: 2px; }
+.mini .preco span { font-size: 12px; font-weight: 500; color: var(--texto-2); }
+.mini .condicao { font-size: 11px; font-weight: 600; color: var(--laranja); }
+.mini.ver-mais { align-items: center; justify-content: center; color: var(--verde); font-weight: 600; font-size: 14px; padding: 12px; cursor: pointer; background: var(--verde-claro); border-color: #BFDCCB; }
+.titulo-comprados { display: flex; justify-content: space-between; align-items: center; }
+.feito .nome { color: var(--texto-2); text-decoration: line-through; font-weight: 500; }
+.mini.ver-mais { flex-basis: 96px; }
