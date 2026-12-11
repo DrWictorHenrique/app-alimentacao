@@ -460,7 +460,7 @@ async function cartaoOfertasPorNome(nome, produto) {
   if (!termo) return '';
   const filtro = produto ? `produto_id.eq.${produto.id},texto_original.ilike.*${termo}*` : `texto_original.ilike.*${termo}*`;
   const r = await sb.from('oferta_vigente')
-    .select('texto_original, marca, preco, preco_normalizado, preco_por, conteudo_valor, conteudo_unidade, unidades, condicao_tipo, mercado_id, validade_fim')
+    .select('texto_original, marca, preco, preco_normalizado, preco_por, conteudo_valor, conteudo_unidade, unidades, condicao_tipo, rede, mercado_id, validade_fim')
     .or(filtro)
     .order('preco_normalizado', { ascending: true, nullsFirst: false })
     .limit(8);
@@ -468,7 +468,7 @@ async function cartaoOfertasPorNome(nome, produto) {
   const rotulo = { cliente_mercado: ' · cliente do mercado', ativar_app: ' · ativar no app', leve_pague: ' · leve/pague' };
   return `<section class="cartao destaque"><h2>Em oferta agora</h2><ul class="lista">
     ${r.data.map((o) => `<li><div><div class="nome">${esc(titulo(o.texto_original))}${o.marca ? ' · ' + esc(o.marca) : ''}</div>
-      <div class="detalhe">${esc(nomeMercado(o.mercado_id))} · até ${dataBR(o.validade_fim)}${rotulo[o.condicao_tipo] ?? ''}</div></div>
+      <div class="detalhe">${esc(o.rede ?? nomeMercado(o.mercado_id))} (todas as lojas) · até ${dataBR(o.validade_fim)}${rotulo[o.condicao_tipo] ?? ''}</div></div>
       <div class="valor">${o.preco_por === 'embalagem' && o.unidades > 1
         ? `${brl(o.preco / o.unidades)} <span class="detalhe">un. (pack ${o.unidades}: ${brl(o.preco)})</span>`
         : `${brl(o.preco)}${o.preco_por === 'embalagem' ? '' : '/' + esc(o.preco_por)}`}

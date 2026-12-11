@@ -115,6 +115,7 @@ async function recortarPaginas(bytes, paginas) {
 const ESQUEMA = {
   type: 'OBJECT',
   properties: {
+    rede: { type: 'STRING', nullable: true, description: 'rede de supermercados dona do encarte, pelo logotipo ou texto, ex.: Condor, Muffato, Assaí, Carrefour, Festval' },
     validade_inicio: { type: 'STRING', nullable: true, description: 'primeiro dia das ofertas, só a data: AAAA-MM-DD' },
     validade_fim: { type: 'STRING', nullable: true, description: 'último dia das ofertas, só a data: AAAA-MM-DD' },
     itens: {
@@ -142,7 +143,8 @@ const ESQUEMA = {
 
 function instrucao(mercado, apenasVinhos) {
   return [
-    `Este é um encarte de ofertas do supermercado ${mercado || 'informado'} (Curitiba, Brasil).`,
+    mercado ? `Este é um encarte de ofertas do supermercado ${mercado} (Curitiba, Brasil).` : 'Este é um encarte de ofertas de um supermercado de Curitiba, Brasil.',
+    'Identifique a rede de supermercados pelo logotipo ou pelo texto (ex.: Condor, Muffato, Assaí, Carrefour, Festval) e preencha "rede", só com o nome da rede; se não aparecer na página, deixe nulo.',
     'Extraia cada oferta de produto com o preço exatamente como impresso.',
     apenasVinhos ? 'Extraia SOMENTE vinhos e espumantes; ignore todo o resto.' : 'Inclua alimentos, bebidas, higiene e limpeza.',
     'Procure a validade das ofertas (ex.: "OFERTAS VÁLIDAS DE 09/12 A 24/12/2026") e preencha validade_inicio e validade_fim; se não houver na página, deixe nulo.',
@@ -246,6 +248,7 @@ Deno.serve(async (req) => {
       total_paginas: total,
       paginas_lidas: ok.map((r) => r.pagina),
       erros: resultados.filter((r) => r.erro).map(({ pagina, erro }) => ({ pagina, erro })),
+      rede: ok.map((r) => r.leitura?.rede).find((v) => typeof v === 'string' && v.trim()) ?? corpo.mercado ?? null,
       validade_inicio: primeira('validade_inicio'),
       validade_fim: primeira('validade_fim'),
       modelos: [...new Set(ok.map((r) => r.modelo))],

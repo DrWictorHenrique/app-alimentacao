@@ -70,3 +70,19 @@ where current_date between coalesce(e.validade_inicio, current_date) and coalesc
 revoke all on public.ultimo_preco_por_mercado, public.oferta_vigente from anon;
 revoke insert, update, delete, truncate, references, trigger on public.ultimo_preco_por_mercado, public.oferta_vigente from authenticated;
 grant select on public.ultimo_preco_por_mercado, public.oferta_vigente to authenticated;
+
+-- Encartes valem para a rede inteira
+alter table public.encarte add column if not exists rede text;
+update public.encarte e set rede = m.rede from public.mercado m where e.mercado_id = m.id and e.rede is null;
+
+drop view if exists public.oferta_vigente;
+create view public.oferta_vigente
+with (security_invoker = true) as
+select o.*, e.mercado_id, e.rede, e.validade_inicio, e.validade_fim
+from public.oferta o
+join public.encarte e on e.id = o.encarte_id
+where current_date between coalesce(e.validade_inicio, current_date) and coalesce(e.validade_fim, current_date);
+
+revoke all on public.oferta_vigente from anon;
+revoke insert, update, delete, truncate, references, trigger on public.oferta_vigente from authenticated;
+grant select on public.oferta_vigente to authenticated;

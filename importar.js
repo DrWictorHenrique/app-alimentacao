@@ -429,7 +429,10 @@ export function telaImportarEncarte() {
   const { esc, topo, ligarSair, telaPrecos, estado } = ctx;
   $('#conteudo').innerHTML = `${topo('Imagens do WhatsApp, PDF ou link do site', 'Importar encarte')}
     <div class="cartao">
-      <label>Mercado<select id="mercado-encarte">${estado.mercados.map((m) => `<option value="${m.id}">${esc(m.rede)} · ${esc(m.unidade)}</option>`).join('')}</select></label>
+      <label>Rede<select id="mercado-encarte">
+        <option value="">Descobrir pelo encarte (IA)</option>
+        ${redesConhecidas().map((r) => `<option>${esc(r)}</option>`).join('')}</select></label>
+      <p class="aviso">As ofertas valem para todas as lojas da rede. Escolha a rede só se a IA errar, ou no Festval, para ler apenas os vinhos.</p>
       <label class="botao secundario arquivo">Escolher imagens ou PDF
         <input type="file" id="arquivos" accept="image/*,application/pdf" multiple hidden></label>
       <p class="aviso" id="escolhidos">Nenhum arquivo escolhido.</p>
@@ -446,6 +449,18 @@ export function telaImportarEncarte() {
     $('#escolhidos').textContent = n ? `${n} arquivo(s): ${[...ev.target.files].map((f) => f.name).join(', ')}` : 'Nenhum arquivo escolhido.';
   };
   $('#ler').onclick = lerEncartes;
+}
+
+// Redes cadastradas, sem repetir (Muffato Portão e Muffato Wenceslau = Muffato)
+function redesConhecidas() {
+  return [...new Set(ctx.estado.mercados.map((m) => m.rede))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+}
+
+// Junta o nome lido pela IA com a rede cadastrada ("CONDOR" -> "Condor"; "Super Muffato" -> "Muffato")
+function reconhecerRede(lida) {
+  if (!lida) return null;
+  const n = ctx.normalizar(lida);
+  return redesConhecidas().find((r) => n.includes(ctx.normalizar(r)) || ctx.normalizar(r).includes(n)) ?? ctx.titulo(lida);
 }
 
 async function encarteJaLido(hash) {
@@ -469,6 +484,7 @@ async function lerPdfEmBlocos(base, progresso) {
     resultado.itens.push(...r.itens);
     resultado.paginas_lidas.push(...r.paginas_lidas);
     resultado.erros.push(...r.erros);
+    resultado.rede ??= r.rede;
     resultado.validade_inicio ??= r.validade_inicio;
     resultado.validade_fim ??= r.validade_fim;
   }
@@ -479,8 +495,8 @@ async function lerEncartes() {
   const { estado } = ctx;
   erroNaTela('');
   const progresso = (t) => { $('#progresso').textContent = t; };
-  const mercado = estado.mercados.find((m) => m.id === $('#mercado-encarte').value);
-  const apenasVinhos = /festval/i.test(mercado?.rede ?? '');
+  const redeEscolhida = $('#mercado-encarte').value || null;
+  const apenasVinhos = /festval/i.test(redeEscolhida ?? '');
   const arquivos = [...($('#arquivos').files ?? [])];
   const link = $('#link-encarte').value.trim();
   if (!arquivos.length && !link) { erroNaTela('Escolha um arquivo ou cole um link.'); return; }
@@ -490,7 +506,7 @@ async function lerEncartes() {
   const avisos = [];
   try {
     if (link) {
-      const r = await lerPdfEmBlocos({ mercado: mercado?.rede, url: link, apenas_vinhos: apenasVinhos }, progresso);
+      const r = await lerPdfEmBlocos({ mercado: redeEscolhida ?? undefined, url: link, apenas_vinhos: apenasVinhos }, progresso);
       if (r.repetido) avisos.push('Esse encarte já tinha sido lido; nada foi gasto além da primeira página.');
       else lidos.push({ ...r, origem: 'importacao', url: link });
     }
@@ -499,7 +515,7 @@ async function lerEncartes() {
       const hash = await hashArquivo(await arquivo.arrayBuffer());
       if (await encarteJaLido(hash)) { avisos.push(`${arquivo.name} já tinha sido lido antes.`); continue; }
       if (arquivo.size > 14 * 1024 * 1024) { avisos.push(`${arquivo.name} é grande demais (máx. 14 MB). Use o link do PDF.`); continue; }
-      const base = { mercado: mercado?.rede, arquivo: { mime: arquivo.type, base64: await paraBase64(arquivo) }, apenas_vinhos: apenasVinhos };
+      const base = { mercado: redeEscolhida ?? undefined, arquivo: { mime: arquivo.type, base64: await paraBase64(arquivo) }, apenas_vinhos: apenasVinhos };
       if (arquivo.type === 'application/pdf') {
         const r = await lerPdfEmBlocos(base, (t) => progresso(`${arquivo.name}: ${t}`));
         lidos.push({ ...r, hash, origem: 'importacao', url: null });
@@ -517,22 +533,27 @@ async function lerEncartes() {
     if (avisos.length) erroNaTela(avisos.join(' '));
     return;
   }
-  encarteAtual = { mercado, lidos, avisos };
+  for (const l of lidos) l.rede = redeEscolhida ?? reconhecerRede(l.rede);
+  encarteAtual = { lidos, avisos };
   telaConferirEncarte();
 }
 
 function telaConferirEncarte() {
   const { esc, brl, topo, ligarSair } = ctx;
   const voltar = telaImportarEncarte;
-  const { mercado, lidos, avisos } = encarteAtual;
+  const { lidos, avisos } = encarteAtual;
+  const redes = [...new Set([...redesConhecidas(), ...lidos.map((l) => l.rede).filter(Boolean)])];
   const itens = lidos.flatMap((l, li) => l.itens.map((item) => ({ ...item, li })));
   encarteAtual.itens = itens;
   const validade = lidos.find((l) => l.validade_fim);
   const rotuloCondicao = { cliente_mercado: 'cliente do mercado', ativar_app: 'ativar no app', leve_pague: 'leve/pague' };
   const erros = lidos.flatMap((l) => l.erros ?? []);
 
-  $('#conteudo').innerHTML = `${topo(`${mercado?.rede ?? ''} · ${itens.length} ofertas`, 'Conferir encarte')}
+  $('#conteudo').innerHTML = `${topo(`${itens.length} ofertas`, 'Conferir encarte')}
     <section class="cartao">
+      ${lidos.map((l, i) => `<label>Rede${lidos.length > 1 ? ` do arquivo ${i + 1}` : ''}<select class="rede-lida" data-li="${i}">
+        ${l.rede ? '' : '<option value="">Não identificada: escolha</option>'}
+        ${redes.map((r) => `<option ${r === l.rede ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></label>`).join('')}
       <p class="nome">Válido ${validade ? `de ${dataCurta(validade.validade_inicio)} a ${dataCurta(validade.validade_fim)}` : 'sem data identificada'}</p>
       ${avisos.map((a) => `<p class="aviso">${esc(a)}</p>`).join('')}
       ${erros.length ? `<p class="erro">Páginas não lidas: ${erros.map((e) => e.pagina).join(', ')}</p>` : ''}
@@ -567,7 +588,14 @@ async function salvarEncarte() {
   botao.disabled = true;
   botao.textContent = 'Salvando…';
   erroNaTela('');
-  const { mercado, lidos, itens } = encarteAtual;
+  const { lidos, itens } = encarteAtual;
+  document.querySelectorAll('.rede-lida').forEach((s) => { lidos[Number(s.dataset.li)].rede = s.value || null; });
+  if (lidos.some((l) => !l.rede)) {
+    erroNaTela('Escolha a rede do encarte antes de salvar.');
+    botao.disabled = false;
+    botao.textContent = 'Salvar ofertas';
+    return;
+  }
   const marcados = [...document.querySelectorAll('li.oferta')]
     .filter((li) => li.querySelector('input[type=checkbox]').checked)
     .map((li) => ({ ...itens[Number(li.dataset.i)], preco: numero(li.querySelector('.preco-oferta').value) }))
@@ -578,7 +606,8 @@ async function salvarEncarte() {
     for (const [li, lido] of lidos.entries()) {
       const r = await sb.from('encarte').insert({
         casa_id: estado.casaId,
-        mercado_id: mercado?.id ?? null,
+        rede: lido.rede,
+        mercado_id: estado.mercados.find((m) => m.rede === lido.rede)?.id ?? null,
         hash_arquivo: lido.hash,
         origem: lido.origem,
         url_origem: lido.url,
@@ -613,9 +642,9 @@ async function salvarEncarte() {
       }
       total += linhas.length;
     }
-    $('#conteudo').innerHTML = `${topo(mercado?.rede ?? '', 'Encarte salvo')}
+    $('#conteudo').innerHTML = `${topo([...new Set(lidos.map((l) => l.rede))].join(', '), 'Encarte salvo')}
       <div class="cartao"><p class="ok">${total} oferta(s) salvas.</p>
-      <p class="aviso">Elas aparecem na Consulta enquanto o encarte estiver válido.</p></div>
+      <p class="aviso">Elas valem para todas as lojas da rede e aparecem na Consulta enquanto o encarte estiver válido.</p></div>
       <button class="botao" id="voltar">Voltar para Preços</button>`;
     ligarSair();
     $('#voltar').onclick = telaPrecos;
