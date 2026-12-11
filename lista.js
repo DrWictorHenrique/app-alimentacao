@@ -8,7 +8,9 @@ export function configurarLista(c) { ctx = c; }
 const $ = (sel) => document.querySelector(sel);
 let itens = [];
 let ofertas = [];
-let abertos = new Set(); // itens com as ofertas expandidas
+let abertos = new Set(); // itens com as ofertas expandidas (começam recolhidas)
+let modo = (() => { try { return localStorage.getItem('lista-modo') ?? 'planejar'; } catch { return 'planejar'; } })();
+const guardarModo = () => { try { localStorage.setItem('lista-modo', modo); } catch { /* sem armazenamento */ } };
 
 // Palavras amplas: "carne" pega toda a categoria (boi, frango, porco, peixe…)
 const AMPLAS = {
@@ -38,7 +40,12 @@ function ofertasDoItem(texto) {
       if (ampla.categoria) return o.categoria === ampla.categoria;
       return ampla.termos.some((t) => alvo.includes(t));
     }
-    return palavras.every((w) => alvo.includes(singular(w)));
+    // O item tem de ser o próprio produto (começo do nome) ou a marca: "cebola" não pega "pão de alho com cebola"
+    const nome = ctx.normalizar(o.texto_original);
+    const marca = ctx.normalizar(o.marca);
+    const [primeira, ...resto] = palavras.map(singular);
+    const principal = nome.startsWith(primeira) || (marca && marca.includes(primeira));
+    return principal && resto.every((w) => alvo.includes(w));
   });
   const nota = (o) => (o.pago && o.pb ? (o.pago.valor - o.pb.valor) / o.pago.valor : 0) * 3
     + (o.comparado?.maisBarato ? 0.3 : 0)
@@ -59,7 +66,6 @@ async function adicionar(texto) {
   if (!t) return;
   const novo = { id: crypto.randomUUID(), texto: ctx.titulo(t), comprado: false, criado_em: new Date().toISOString() };
   itens.push(novo);
-  abertos.add(novo.id);
   desenhar();
   const r = await ctx.sb.from('lista_item').insert({ ...novo, casa_id: ctx.estado.casaId });
   if (r.error) { itens = itens.filter((i) => i.id !== novo.id); desenhar(); avisar('Não foi possível salvar o item.'); }
@@ -109,9 +115,16 @@ export async function telaLista() {
       <input name="item" id="novo-item" placeholder="Adicionar: carne, cerveja, café…" aria-label="Novo item" enterkeyhint="done" maxlength="120">
       <button class="botao" type="submit" aria-label="Adicionar">+</button>
     </form>
+    <div class="segmentos" role="tablist">
+      <button role="tab" data-modo="planejar">Planejar</button>
+      <button role="tab" data-modo="mercado">No mercado</button>
+    </div>
     <p class="erro" id="aviso-lista" hidden></p>
     <div id="corpo-lista"><div class="cartao"><p class="aviso">Carregando…</p></div></div>`;
   ligarSair();
+  document.querySelectorAll('.segmentos button').forEach((b) => {
+    b.onclick = () => { modo = b.dataset.modo; guardarModo(); desenhar(); };
+  });
   $('#form-lista').onsubmit = (ev) => {
     ev.preventDefault();
     const campo = $('#novo-item');
@@ -121,7 +134,6 @@ export async function telaLista() {
   };
   try {
     await Promise.all([carregarItens(), ofertasAtuais().then((o) => { ofertas = o; }).catch(() => { ofertas = []; })]);
-    abertos = new Set(itens.filter((i) => !i.comprado).map((i) => i.id));
     desenhar();
   } catch (e) {
     $('#corpo-lista').innerHTML = `<div class="cartao"><p class="erro">${ctx.esc(e.message)}</p></div>`;
@@ -132,6 +144,7 @@ function desenhar() {
   const { esc, brl } = ctx;
   const corpo = $('#corpo-lista');
   if (!corpo) return;
+  document.querySelectorAll('.segmentos button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.modo === modo)));
   const pendentes = itens.filter((i) => !i.comprado);
   const comprados = itens.filter((i) => i.comprado);
   const porItem = new Map(pendentes.map((i) => [i.id, ofertasDoItem(i.texto)]));
@@ -183,8 +196,30 @@ function desenhar() {
     return;
   }
 
+  if (modo === 'mercado') {
+    // Só o checklist: itens grandes, a melhor oferta numa linha
+    corpo.innerHTML = `<section class="cartao checklist">
+      ${[...pendentes, ...comprados].map((i) => {
+        const melhor = !i.comprado && porItem.get(i.id)?.[0];
+        return `<div class="item-check${i.comprado ? ' feito' : ''}" data-id="${i.id}">
+          <button class="check${i.comprado ? ' marcado' : ''}" data-acao="marcar" aria-label="${i.comprado ? 'Desmarcar' : 'Marcar'} ${esc(i.texto)}">${i.comprado ? '✓' : ''}</button>
+          <button class="texto-item" data-acao="marcar">
+            <span class="nome">${esc(i.texto)}</span>
+            ${melhor ? `<span class="resumo">Oferta: ${esc(melhor.rede)} · ${brl(melhor.preco)}${melhor.preco_por === 'embalagem' ? '' : '/' + esc(melhor.preco_por)}</span>` : ''}
+          </button>
+        </div>`;
+      }).join('')}
+      ${comprados.length ? `<p class="aviso progresso-lista">${comprados.length} de ${itens.length} no carrinho</p>` : ''}
+    </section>
+    ${comprados.length ? '<button class="link discreto" id="limpar">Limpar itens comprados</button>' : ''}`;
+    ligarBotoes(corpo);
+    return;
+  }
+
+  const algumAberto = pendentes.some((i) => abertos.has(i.id));
   corpo.innerHTML = `
     ${recomendacao}
+    ${pendentes.some((i) => porItem.get(i.id).length) ? `<button class="link alternar" id="alternar">${algumAberto ? 'Recolher todas as ofertas' : 'Mostrar todas as ofertas'}</button>` : ''}
     <section class="cartao itens-lista">
       ${pendentes.length ? pendentes.map((i) => {
         const lista = porItem.get(i.id);
@@ -199,7 +234,7 @@ function desenhar() {
             <button class="check" data-acao="marcar" aria-label="Marcar ${esc(i.texto)} como comprado"></button>
             <button class="texto-item" data-acao="abrir" ${lista.length ? `aria-expanded="${!!aberto}"` : 'disabled'}>
               <span class="nome">${esc(i.texto)}</span>
-              <span class="resumo">${resumo}</span>
+              <span class="resumo">${resumo}${lista.length ? (aberto ? ' ▴' : ' ▾') : ''}</span>
               ${redesItem.length ? `<span class="redes-item">${redesItem.slice(0, 4).map((r) => marcaRede(r, 'logo-micro')).join('')}</span>` : ''}
             </button>
             <button class="remover" data-acao="remover" aria-label="Remover ${esc(i.texto)}">×</button>
@@ -217,6 +252,22 @@ function desenhar() {
         <button class="remover" data-acao="remover" aria-label="Remover ${esc(i.texto)}">×</button></div></div>`).join('')}
     </section>` : ''}`;
 
+  ligarBotoes(corpo);
+  $('#alternar')?.addEventListener('click', () => {
+    if (algumAberto) abertos.clear();
+    else pendentes.forEach((i) => { if (porItem.get(i.id).length) abertos.add(i.id); });
+    desenhar();
+  });
+  corpo.querySelectorAll('img.recorte').forEach((img) => {
+    if (img.complete && img.naturalWidth) recortar(img);
+    else {
+      img.onload = () => recortar(img);
+      img.onerror = () => { img.closest('.foto').classList.add('sem-foto'); img.remove(); };
+    }
+  });
+}
+
+function ligarBotoes(corpo) {
   corpo.querySelectorAll('[data-acao]').forEach((b) => {
     const id = b.closest('[data-id]')?.dataset.id;
     b.onclick = () => {
@@ -230,13 +281,6 @@ function desenhar() {
   $('#limpar')?.addEventListener('click', limparComprados);
   corpo.querySelectorAll('img.logo-mini, img.logo-micro, img.logo-grande').forEach((img) => {
     img.onerror = () => { const s = document.createElement('span'); s.className = 'nome-rede'; s.textContent = img.dataset.nome; img.replaceWith(s); };
-  });
-  corpo.querySelectorAll('img.recorte').forEach((img) => {
-    if (img.complete && img.naturalWidth) recortar(img);
-    else {
-      img.onload = () => recortar(img);
-      img.onerror = () => { img.closest('.foto').classList.add('sem-foto'); img.remove(); };
-    }
   });
 }
 
