@@ -12,19 +12,28 @@ let abertos = new Set(); // itens com as ofertas expandidas (começam recolhidas
 let modo = (() => { try { return localStorage.getItem('lista-modo') ?? 'planejar'; } catch { return 'planejar'; } })();
 const guardarModo = () => { try { localStorage.setItem('lista-modo', modo); } catch { /* sem armazenamento */ } };
 
-// Palavras amplas: "carne" pega toda a categoria (boi, frango, porco, peixe…)
+// Tipos de carne e palavras amplas. A chave é o que se digita (sem "de/da/do" e sem plural):
+// "carne" = só bovina; "frango"; "porco" ou "carne de porco"; "peixe"; "linguiça".
+const BOVINA = ['bovin', 'boi', 'picanha', 'alcatra', 'patinho', 'acem', 'contra file', 'contrafile', 'file mignon', 'maminha',
+  'fraldinha', 'cupim', 'musculo', 'coxao', 'carne moida', 'ancho', 'chorizo', 'peixinho', 'paleta bovina', 'cupim', 'lagarto',
+  'costela bovina', 'costela de boi', 'chuleta', 'entrecot', 'ponta de agulha', 'capa de file', 'carne de sol', 'carne seca', 'charque'];
+const FRANGO = ['frango', 'galinha', 'sobrecoxa', 'coxa', 'coxinha da asa', 'asa', 'peito', 'file de peito', 'filezinho', 'coracao de frango', 'moela', 'meio da asa', 'drumet'];
+const PORCO = ['suin', 'porco', 'lombo', 'pernil', 'bisteca', 'costelinha', 'panceta', 'barriga', 'copa lombo', 'paleta suina', 'pancetta', 'torresmo', 'joelho'];
+const PEIXE = ['peixe', 'tilapia', 'salmao', 'merluza', 'pescada', 'sardinha', 'atum', 'bacalhau', 'cacao', 'saint peter', 'polaca', 'camarao'];
+const NAO_BOVINA = ['frango', 'galinha', 'suin', 'porco', 'peixe', 'linguica', 'salsicha', 'hamburguer de frango', 'tilapia', 'salmao', 'peru', 'chester'];
+const tipo = (termos, excluir = []) => ({ termos, excluir });
 const AMPLAS = {
-  carne: { categoria: 'carnes' }, carnes: { categoria: 'carnes' }, acougue: { categoria: 'carnes' },
+  carne: tipo(BOVINA, NAO_BOVINA), 'carne bovina': tipo(BOVINA, NAO_BOVINA), 'carne boi': tipo(BOVINA, NAO_BOVINA),
+  boi: tipo(BOVINA, NAO_BOVINA), bovina: tipo(BOVINA, NAO_BOVINA), bovino: tipo(BOVINA, NAO_BOVINA),
+  frango: tipo(FRANGO, ['linguica', 'salsicha', 'empanado de peixe']), 'carne frango': tipo(FRANGO, ['linguica', 'salsicha']), galinha: tipo(FRANGO),
+  porco: tipo(PORCO, ['linguica', 'salsicha']), 'carne porco': tipo(PORCO, ['linguica', 'salsicha']), suino: tipo(PORCO, ['linguica', 'salsicha']),
+  'carne suina': tipo(PORCO, ['linguica', 'salsicha']), suina: tipo(PORCO, ['linguica', 'salsicha']),
+  peixe: tipo(PEIXE), 'carne peixe': tipo(PEIXE), pescado: tipo(PEIXE),
+  linguica: tipo(['linguica']), salsicha: tipo(['salsicha']),
   fruta: { categoria: 'hortifruti' }, verdura: { categoria: 'hortifruti' }, legume: { categoria: 'hortifruti' }, hortifruti: { categoria: 'hortifruti' },
-  bebida: { categoria: 'bebidas' }, frios: { categoria: 'frios e laticínios' }, laticinio: { categoria: 'frios e laticínios' },
+  bebida: { categoria: 'bebidas' }, frio: { categoria: 'frios e laticínios' }, laticinio: { categoria: 'frios e laticínios' },
   limpeza: { categoria: 'limpeza' }, higiene: { categoria: 'higiene' }, congelado: { categoria: 'congelados' },
-  boi: { termos: ['bovin', 'picanha', 'alcatra', 'patinho', 'acem', 'costela', 'contra file', 'file mignon', 'maminha', 'fraldinha', 'cupim', 'musculo', 'coxao', 'carne moida', 'ancho', 'chorizo', 'peixinho'] },
-  bovina: { termos: ['bovin', 'picanha', 'alcatra', 'patinho', 'acem', 'costela', 'contra file', 'file mignon', 'maminha', 'fraldinha', 'cupim', 'musculo', 'coxao', 'carne moida', 'ancho', 'chorizo', 'peixinho'] },
-  frango: { termos: ['frango', 'peito', 'coxa', 'sobrecoxa', 'asa', 'coracao de frango', 'filezinho'] },
-  porco: { termos: ['suin', 'porco', 'lombo', 'pernil', 'bisteca', 'costelinha', 'panceta', 'barriga'] },
-  suino: { termos: ['suin', 'porco', 'lombo', 'pernil', 'bisteca', 'costelinha', 'panceta', 'barriga'] },
-  peixe: { termos: ['peixe', 'tilapia', 'salmao', 'merluza', 'pescada', 'sardinha', 'atum', 'bacalhau', 'cacao', 'file de'] },
-  refri: { termos: ['refrigerante'] }, refrigerante: { termos: ['refrigerante'] },
+  refri: tipo(['refrigerante']), refrigerante: tipo(['refrigerante']),
 };
 
 const singular = (w) => (w.length > 4 && w.endsWith('s') ? w.slice(0, -1) : w);
@@ -33,11 +42,15 @@ const singular = (w) => (w.length > 4 && w.endsWith('s') ? w.slice(0, -1) : w);
 function ofertasDoItem(texto) {
   const palavras = ctx.normalizar(texto).split(' ').filter((w) => w.length > 1 && !['de', 'da', 'do', 'kg', 'un', 'pct'].includes(w) && !/^\d/.test(w));
   if (!palavras.length) return [];
-  const ampla = palavras.map((w) => AMPLAS[w] ?? AMPLAS[singular(w)]).find(Boolean);
+  const frase = palavras.map(singular).join(' ');
+  const ampla = AMPLAS[frase] ?? AMPLAS[palavras.join(' ')];
   const achadas = ofertas.filter((o) => {
     const alvo = ctx.normalizar(`${o.texto_original} ${o.marca ?? ''}`);
-    if (ampla && palavras.length === 1) {
+    if (ampla) {
       if (ampla.categoria) return o.categoria === ampla.categoria;
+      if (ampla.excluir?.some((t) => alvo.includes(t))) return false;
+      // Carnes: só ofertas de carne (evita "molho de picanha", "tempero para frango")
+      if (ampla.excluir && o.categoria && !['carnes', 'congelados', 'frios e laticínios'].includes(o.categoria)) return false;
       return ampla.termos.some((t) => alvo.includes(t));
     }
     // O item tem de ser o próprio produto (começo do nome) ou a marca: "cebola" não pega "pão de alho com cebola"
