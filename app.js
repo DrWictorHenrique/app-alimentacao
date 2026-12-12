@@ -1,7 +1,7 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { configurarImportacao, telaLerNota, telaImportarEncarte, buscarOfertas } from './importar.js?v=8';
-import { configurarDespensa, telaDespensa, darEntrada, faltaComprar, registrarPreparo } from './despensa.js?v=1';
+import { configurarDespensa, telaDespensa, darEntrada, faltaComprar, registrarPreparo } from './despensa.js?v=2';
 import { configurarCardapio, telaCardapio } from './cardapio.js?v=2';
 import { configurarLista, telaLista } from './lista.js?v=14';
 import { configurarOfertas, telaOfertas } from './ofertas.js?v=11';

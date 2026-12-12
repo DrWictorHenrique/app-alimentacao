@@ -10,11 +10,17 @@ const filtro = { local: 'todos', busca: '' };
 let itens = [];
 let marmitas = [];
 let canal = null;
+let aberto = null; // item com o painel "usei / comprei" aberto
+
+// Atalhos de uso por unidade: em g/ml para kg/L
+const ATALHOS = { kg: [100, 250, 500], L: [100, 250, 500], un: [1, 2, 6] };
+const rotuloAtalho = (u, v) => (u === 'kg' ? `${v} g` : u === 'L' ? `${v} ml` : `${v}`);
+const emBase = (u, v) => (u === 'un' ? v : v / 1000);
 
 // Onde guardar, pela categoria do produto
 export function localPorCategoria(categoria) {
   if (['congelados'].includes(categoria)) return 'freezer';
-  if (['carnes', 'frios e laticínios'].includes(categoria)) return 'geladeira';
+  if (['carnes', 'frios e laticínios', 'hortifruti'].includes(categoria)) return 'geladeira';
   return 'armario';
 }
 
@@ -204,18 +210,43 @@ function desenhar() {
             <span class="nome">${esc(d.texto)}</span>
             <span class="resumo">${LOCAIS.find(([k]) => k === d.local)?.[1] ?? ''}${d.validade ? ` · vence ${d.validade.slice(8, 10)}/${d.validade.slice(5, 7)}` : ''}${d.minimo != null ? ` · mínimo ${fmt(d.minimo, d.unidade)}` : ''}${vencendo(d) ? ' · ⏰' : ''}</span>
           </div>
-          <div class="passo"><button data-q="-1" aria-label="Menos">−</button><span class="qtd-despensa">${fmt(d.quantidade, d.unidade)}</span><button data-q="1" aria-label="Mais">+</button></div>
+          <button class="qtd-botao" data-abrir aria-expanded="${aberto === d.id}" aria-label="Usar ou repor ${esc(d.texto)}">${fmt(d.quantidade, d.unidade)}</button>
           <button class="remover" data-editar aria-label="Editar ${esc(d.texto)}">⋯</button>
         </div>
+        ${aberto === d.id ? `<div class="painel-uso">
+          <p class="rotulo-uso">Usei</p>
+          <div class="chips">${ATALHOS[d.unidade].map((v) => `<button class="chip" data-usar="${emBase(d.unidade, v)}">− ${rotuloAtalho(d.unidade, v)}</button>`).join('')}
+            <button class="chip" data-usar="${Number(d.quantidade)}">Acabou</button></div>
+          <p class="rotulo-uso">Comprei / tenho mais</p>
+          <div class="chips">${ATALHOS[d.unidade].map((v) => `<button class="chip" data-usar="${-emBase(d.unidade, v)}">+ ${rotuloAtalho(d.unidade, v)}</button>`).join('')}</div>
+          <form class="outra-qtd" data-outra>
+            <input name="v" inputmode="decimal" placeholder="Outra quantidade" aria-label="Quantidade">
+            <span>${d.unidade === 'kg' ? 'g' : d.unidade === 'L' ? 'ml' : 'un'}</span>
+            <button class="botao secundario pequeno" name="usei" value="1">Usei</button>
+            <button class="botao secundario pequeno" name="tenho" value="1">Tenho</button>
+          </form>
+        </div>` : ''}
       </div>`).join('') : `<p class="aviso">${itens.length ? 'Nada aqui com esse filtro.' : 'Despensa vazia. As próximas notas fiscais dão entrada sozinhas.'}</p>`}
     </section>`;
 
   corpo.querySelectorAll('[data-local]').forEach((b) => { b.onclick = () => { filtro.local = b.dataset.local; desenhar(); }; });
-  corpo.querySelectorAll('[data-q]').forEach((b) => {
-    b.onclick = () => {
-      const d = itens.find((x) => x.id === b.closest('[data-id]').dataset.id);
-      const q = Math.max(0, Math.round((Number(d.quantidade) + Number(b.dataset.q) * passo(d.unidade)) * 1000) / 1000);
-      atualizar(d.id, { quantidade: q });
+  const itemDe = (el) => itens.find((x) => x.id === el.closest('[data-id]').dataset.id);
+  const mudar = (d, q) => atualizar(d.id, { quantidade: Math.max(0, Math.round(q * 1000) / 1000) });
+  corpo.querySelectorAll('[data-abrir]').forEach((b) => {
+    b.onclick = () => { const d = itemDe(b); aberto = aberto === d.id ? null : d.id; desenhar(); };
+  });
+  corpo.querySelectorAll('[data-usar]').forEach((b) => {
+    b.onclick = () => { const d = itemDe(b); mudar(d, Number(d.quantidade) - Number(b.dataset.usar)); };
+  });
+  corpo.querySelectorAll('[data-outra]').forEach((f) => {
+    f.onsubmit = (ev) => {
+      ev.preventDefault();
+      const d = itemDe(f);
+      const v = Number(String(f.v.value).replace(',', '.'));
+      if (!(v >= 0)) return;
+      const q = emBase(d.unidade, v);
+      mudar(d, ev.submitter?.name === 'tenho' ? q : Number(d.quantidade) - q);
+      aberto = null;
     };
   });
   corpo.querySelectorAll('[data-m]').forEach((b) => {

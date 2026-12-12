@@ -140,3 +140,28 @@ create table if not exists public.cardapio_item (
   unique (casa_id, semana, receita_id)
 );
 -- RLS "membros da casa", grants só para authenticated e Realtime ligados nas duas tabelas.
+
+-- Despensa e freezer (RLS "membros da casa", grants só authenticated, Realtime), Assaí renomeado,
+-- despensa inicial a partir dos preços das notas já salvas.
+create table if not exists public.despensa_item (
+  id uuid primary key default gen_random_uuid(),
+  casa_id uuid not null references public.casa(id) on delete cascade,
+  produto_id uuid references public.produto(id) on delete set null,
+  texto text not null check (length(trim(texto)) between 1 and 120),
+  quantidade numeric(10,3) not null default 0 check (quantidade >= 0),
+  unidade text not null default 'un' check (unidade in ('kg', 'L', 'un')),
+  local text not null default 'armario' check (local in ('armario', 'geladeira', 'freezer')),
+  minimo numeric(10,3) check (minimo is null or minimo >= 0),
+  validade date,
+  atualizado_em timestamptz not null default now()
+);
+create unique index if not exists despensa_produto_unico on public.despensa_item (casa_id, produto_id) where produto_id is not null;
+create table if not exists public.marmita_estoque (
+  id uuid primary key default gen_random_uuid(),
+  casa_id uuid not null references public.casa(id) on delete cascade,
+  receita_id uuid references public.receita(id) on delete set null,
+  nome text not null check (length(trim(nome)) between 1 and 120),
+  quantidade smallint not null default 0 check (quantidade between 0 and 200),
+  feita_em date not null default current_date
+);
+update public.mercado set rede = 'Assaí Atacadista' where rede ilike 'SENDAS%';
