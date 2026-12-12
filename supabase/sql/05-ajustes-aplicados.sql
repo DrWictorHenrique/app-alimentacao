@@ -168,3 +168,5 @@ update public.mercado set rede = 'Assaí Atacadista' where rede ilike 'SENDAS%';
 
 -- Despensa: tamanho de cada unidade (garrafa, lata, pacote), preenchido pelas notas
 alter table public.despensa_item add column if not exists tamanho numeric(10,3) check (tamanho is null or tamanho > 0);
+
+-- Índices das chaves estrangeiras (sugestão do Supabase) e lojas duplicadas juntadas (Carrefour Vila Izabel, Assaí Kennedy)
