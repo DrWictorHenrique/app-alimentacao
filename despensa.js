@@ -78,6 +78,25 @@ function itemParaIngrediente(texto) {
 }
 const paraBase = (q, u) => (u === 'g' ? [q / 1000, 'kg'] : u === 'ml' ? [q / 1000, 'L'] : [q, u]);
 
+// O que tem em casa (para o Cardápio priorizar)
+export async function itensEmCasa() {
+  await carregar();
+  return itens.filter((d) => Number(d.quantidade) > 0);
+}
+
+// Quantos ingredientes da receita já estão em casa (em quantidade suficiente)
+export function cobertura(ingredientes, vezes = 1) {
+  const faltam = [];
+  let tem = 0;
+  for (const i of ingredientes) {
+    const [q, u] = paraBase(Number(i.quantidade) * vezes, i.unidade);
+    const d = itemParaIngrediente(i.texto);
+    const suficiente = d && Number(d.quantidade) > 0 && (d.unidade !== u || Number(d.quantidade) >= q * 0.8);
+    if (suficiente) tem++; else faltam.push(i.texto);
+  }
+  return { tem, total: ingredientes.length, faltam };
+}
+
 // Quanto falta comprar de cada ingrediente, descontando a despensa
 export async function faltaComprar(ingredientes) {
   await carregar();

@@ -66,6 +66,7 @@ Deno.serve(async (req) => {
     if (!pedido && !colado) return resposta(req, 400, { erro: 'Diga o que quer ou cole uma receita.' });
     const marmitas = Number.isInteger(corpo.marmitas) && corpo.marmitas > 0 && corpo.marmitas <= 30 ? corpo.marmitas : 8;
     const ofertas = Array.isArray(corpo.ofertas) ? corpo.ofertas.slice(0, 30).map(String) : [];
+    const emCasa = Array.isArray(corpo.em_casa) ? corpo.em_casa.slice(0, 60).map((v) => String(v).slice(0, 60)) : [];
 
     const instrucao = [
       'Você monta receitas de marmitas caseiras para um casal de Curitiba que cozinha uma vez por semana e congela.',
@@ -75,7 +76,8 @@ Deno.serve(async (req) => {
       colado
         ? `Organize esta receita no formato pedido, ajustando para render cerca de ${marmitas} marmitas se ela não disser o rendimento:\n${colado}`
         : `Crie uma receita para cerca de ${marmitas} marmitas a partir deste pedido: ${pedido}.`,
-      ofertas.length && !colado ? `Se fizer sentido, prefira estas carnes que estão em oferta nesta semana: ${ofertas.join(', ')}.` : '',
+      emCasa.length && !colado ? `PRIORIDADE: use ao máximo o que o casal já tem em casa, para comprar o mínimo possível: ${emCasa.join(', ')}.` : '',
+      ofertas.length && !colado ? `Se precisar comprar carne, prefira estas que estão em oferta nesta semana: ${ofertas.join(', ')}.` : '',
     ].filter(Boolean).join('\n');
 
     let ultimoErro = '';

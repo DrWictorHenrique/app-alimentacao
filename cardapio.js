@@ -14,6 +14,7 @@ const TAGS = [['frango', '🍗 Frango'], ['carne', '🥩 Carne'], ['porco', '�
 let receitas = [];
 let semana = [];   // itens do cardápio desta semana
 let ofertas = [];
+let emCasa = [];
 let canal = null;
 const filtro = { busca: '', tag: 'todas' };
 
@@ -96,6 +97,7 @@ async function carregar() {
     ctx.sb.from('receita').select('id, nome, marmitas, ingredientes, modo_preparo, tags, origem, criado_em').order('nome'),
     ctx.sb.from('cardapio_item').select('id, receita_id, vezes').eq('semana', inicioDaSemana()),
     ofertasAtuais().catch(() => []),
+    ctx.itensEmCasa().then((l) => { emCasa = l; }).catch(() => { emCasa = []; }),
   ]);
   if (rr.error) throw rr.error;
   if (rs.error) throw rs.error;
@@ -203,13 +205,17 @@ function desenhar() {
 
   const termos = ctx.normalizar(filtro.busca).split(' ').filter(Boolean);
   const comOferta = new Map(receitas.map((r) => [r.id, ofertaDaReceita(r)]));
+  const emCasaPor = new Map(receitas.map((r) => [r.id, ctx.cobertura(r.ingredientes)]));
+  const pctCasa = (r) => { const c = emCasaPor.get(r.id); return c.total ? c.tem / c.total : 0; };
   let lista = receitas.filter((r) => {
     const alvo = ctx.normalizar(`${r.nome} ${r.ingredientes.map((i) => i.texto).join(' ')}`);
     if (!termos.every((t) => alvo.includes(t))) return false;
     if (filtro.tag === 'oferta') return !!comOferta.get(r.id);
+    if (filtro.tag === 'casa') return pctCasa(r) >= 0.6;
     return filtro.tag === 'todas' || r.tags.includes(filtro.tag);
   });
-  lista = lista.sort((a, b) => (comOferta.get(b.id) ? 1 : 0) - (comOferta.get(a.id) ? 1 : 0) || a.nome.localeCompare(b.nome, 'pt-BR'));
+  // Primeiro o que dá para fazer com o que já tem em casa; depois as com carne em oferta
+  lista = lista.sort((a, b) => pctCasa(b) - pctCasa(a) || (comOferta.get(b.id) ? 1 : 0) - (comOferta.get(a.id) ? 1 : 0) || a.nome.localeCompare(b.nome, 'pt-BR'));
 
   corpo.innerHTML = `
     <section class="cartao meta-semana">
@@ -239,7 +245,7 @@ function desenhar() {
     </div>
     <input type="search" class="busca" id="busca-receita" placeholder="Buscar receita ou ingrediente…" value="${esc(filtro.busca)}" autocomplete="off">
     <div class="chips" role="group">
-      ${[['todas', 'Todas'], ['oferta', '🔥 Com oferta'], ...TAGS].map(([k, rot]) => `<button class="chip" data-tag="${k}" aria-pressed="${filtro.tag === k}">${rot}</button>`).join('')}
+      ${[['todas', 'Todas'], ['casa', '🏠 Dá pra fazer'], ['oferta', '🔥 Com oferta'], ...TAGS].map(([k, rot]) => `<button class="chip" data-tag="${k}" aria-pressed="${filtro.tag === k}">${rot}</button>`).join('')}
     </div>
     <div class="grade-receitas">
       ${lista.length ? lista.map((r) => {
@@ -249,6 +255,8 @@ function desenhar() {
           <button class="corpo-receita" data-ver="${r.id}">
             <span class="nome">${esc(r.nome)}</span>
             <span class="detalhe">${r.marmitas} marmitas · ${r.ingredientes.length} ingredientes${r.origem === 'ia' ? ' · IA' : ''}</span>
+            ${(() => { const c = emCasaPor.get(r.id); if (!c.tem) return ''; const tudo = c.tem === c.total;
+              return `<span class="selo-casa${tudo ? ' completo' : ''}">🏠 ${tudo ? 'Tem tudo em casa' : `Tem ${c.tem} de ${c.total} em casa · falta ${esc(c.faltam.slice(0, 2).join(', '))}${c.faltam.length > 2 ? '…' : ''}`}</span>`; })()}
             ${of ? `<span class="selo-oferta">🔥 ${esc(ctx.titulo(of.ingrediente))} em oferta no ${esc(of.oferta.rede)}</span>` : ''}
           </button>
           <button class="botao ${naSemana ? 'secundario' : ''} pequeno" data-add="${r.id}" ${naSemana ? 'disabled' : ''}>${naSemana ? '✓ Na semana' : '+ Semana'}</button>
@@ -302,7 +310,8 @@ function telaReceita(id) {
       <h2>Ingredientes</h2>
       <ul class="ingredientes">${r.ingredientes.map((i) => {
         const of = ofertasDoItem(i.texto, ofertas)[0];
-        return `<li><span class="qtd">${esc(fmtQtd(Number(i.quantidade), i.unidade))}</span> ${esc(i.texto)}${of ? ` <span class="selo-oferta">🔥 ${esc(of.rede)} ${ctx.brl(of.preco)}${of.preco_por === 'embalagem' ? '' : '/' + of.preco_por}</span>` : ''}</li>`;
+        const tem = !ctx.cobertura([i]).faltam.length;
+        return `<li${tem ? ' class="tem-em-casa"' : ''}><span class="qtd">${esc(fmtQtd(Number(i.quantidade), i.unidade))}</span> ${esc(i.texto)}${tem ? ' <span class="selo-casa completo">🏠 tem</span>' : ''}${of ? ` <span class="selo-oferta">🔥 ${esc(of.rede)} ${ctx.brl(of.preco)}${of.preco_por === 'embalagem' ? '' : '/' + of.preco_por}</span>` : ''}</li>`;
       }).join('')}</ul>
     </section>
     ${r.modo_preparo ? `<section class="cartao"><h2>Modo de preparo</h2><p class="preparo">${esc(r.modo_preparo)}</p></section>` : ''}
@@ -335,6 +344,7 @@ function telaNovaReceita() {
       <h2>✨ Criar com IA</h2>
       <textarea id="pedido" rows="2" placeholder="Ex.: frango com legumes e arroz integral, algo com molho, low carb…"></textarea>
       ${carnes.length ? `<label class="linha-check"><input type="checkbox" id="usar-ofertas" checked><span>Usar carnes em oferta (${carnes.slice(0, 3).join(', ')}${carnes.length > 3 ? '…' : ''})</span></label>` : ''}
+      ${emCasa.length ? `<label class="linha-check"><input type="checkbox" id="usar-casa" checked><span>Usar o que já tem em casa (${emCasa.length} itens)</span></label>` : ''}
       <label>Marmitas<input id="qtd-ia" inputmode="numeric" value="8"></label>
       <button class="botao" id="gerar">Gerar receita</button>
       <button class="link" id="surpresa">Me surpreenda</button>
@@ -371,14 +381,15 @@ function telaNovaReceita() {
   };
   const marmitas = () => Math.min(30, Math.max(1, Math.round(NUM($('#qtd-ia').value) || 8)));
   const ofertasEscolhidas = () => ($('#usar-ofertas')?.checked ? carnes : []);
+  const casaEscolhida = () => ($('#usar-casa')?.checked ? emCasa.map((d) => d.texto.split(' · ')[0]).slice(0, 60) : []);
   $('#gerar').onclick = () => {
     const pedido = $('#pedido').value.trim();
     if (!pedido) { avisar('Escreva o que vocês querem, ou toque em "Me surpreenda".'); return; }
-    pedirIA({ pedido, marmitas: marmitas(), ofertas: ofertasEscolhidas() });
+    pedirIA({ pedido, marmitas: marmitas(), ofertas: ofertasEscolhidas(), em_casa: casaEscolhida() });
   };
   $('#surpresa').onclick = () => {
     const ja = receitas.map((r) => r.nome).slice(0, 40).join('; ');
-    pedirIA({ pedido: `uma marmita gostosa e diferente destas que já temos: ${ja}`, marmitas: marmitas(), ofertas: ofertasEscolhidas() });
+    pedirIA({ pedido: `uma marmita gostosa e diferente destas que já temos: ${ja}`, marmitas: marmitas(), ofertas: ofertasEscolhidas(), em_casa: casaEscolhida() });
   };
   $('#organizar').onclick = () => {
     const texto = $('#colado').value.trim();

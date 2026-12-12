@@ -344,3 +344,6 @@ textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--borda); bord
 .linha-nota > span:first-child { display: flex; flex-direction: column; }
 .itens-nota { padding: 4px 0 10px 12px; border-left: 3px solid var(--verde-claro); }
 .item-gasto { display: flex; justify-content: space-between; gap: 10px; margin: 4px 0; font-size: 14px; }
+.selo-casa { display: inline-block; font-size: 12px; font-weight: 600; color: var(--verde); background: var(--verde-claro); border-radius: 8px; padding: 2px 8px; align-self: flex-start; }
+.selo-casa.completo { background: var(--verde); color: #FFFFFF; }
+.ingredientes .tem-em-casa .qtd { background: var(--verde); color: #FFFFFF; }

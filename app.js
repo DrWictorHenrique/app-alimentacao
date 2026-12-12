@@ -2,8 +2,8 @@ import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { configurarImportacao, telaLerNota, telaImportarEncarte, buscarOfertas } from './importar.js?v=9';
 import { configurarGastos, telaGastos, resumoDoMes } from './gastos.js?v=1';
-import { configurarDespensa, telaDespensa, darEntrada, faltaComprar, registrarPreparo } from './despensa.js?v=3';
-import { configurarCardapio, telaCardapio } from './cardapio.js?v=2';
+import { configurarDespensa, telaDespensa, darEntrada, faltaComprar, registrarPreparo, itensEmCasa, cobertura } from './despensa.js?v=4';
+import { configurarCardapio, telaCardapio } from './cardapio.js?v=3';
 import { configurarLista, telaLista } from './lista.js?v=14';
 import { configurarOfertas, telaOfertas } from './ofertas.js?v=11';
 
@@ -502,7 +502,7 @@ configurarImportacao({
 });
 configurarGastos({ sb, estado, esc, brl, topo, ligarSair, titulo, dataBR, nomeProduto, telaPrecos });
 configurarDespensa({ sb, estado, esc, topo, ligarSair, normalizar, titulo });
-configurarCardapio({ sb, estado, esc, brl, topo, ligarSair, normalizar, titulo, faltaComprar, registrarPreparo });
+configurarCardapio({ sb, estado, esc, brl, topo, ligarSair, normalizar, titulo, faltaComprar, registrarPreparo, itensEmCasa, cobertura });
 configurarLista({ sb, estado, esc, brl, topo, ligarSair, normalizar, titulo, dataBR, irParaOfertas: () => { estado.aba = 'ofertas'; guardar('aba', 'ofertas'); telaPrincipal(); } });
 configurarOfertas({ sb, estado, esc, brl, topo, ligarSair, normalizar, titulo, nomeMercado, dataBR, buscarOfertas, telaImportarEncarte });
 
