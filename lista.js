@@ -1,6 +1,6 @@
 // Aba Lista: lista de compras da casa, com as ofertas válidas de cada item.
 
-import { ofertasAtuais, logoDaRede, recortar, pesquisarOfertas } from './ofertas.js?v=9';
+import { ofertasAtuais, logoDaRede, recortar, pesquisarOfertas, categoriaPorTexto, ICONE_CATEGORIA } from './ofertas.js?v=10';
 
 let ctx;
 export function configurarLista(c) { ctx = c; }
@@ -37,11 +37,46 @@ const AMPLAS = {
   refri: tipo(['refrigerante']), refrigerante: tipo(['refrigerante']),
 };
 
+// Seções na ordem de um mercado
+const SECOES = [
+  ['hortifruti', 'Hortifrúti'], ['padaria', 'Padaria'], ['carnes', 'Açougue'], ['frios e laticínios', 'Frios e laticínios'],
+  ['mercearia', 'Mercearia'], ['congelados', 'Congelados'], ['bebidas', 'Bebidas'], ['bebidas alcoólicas', 'Cervejas e vinhos'],
+  ['higiene', 'Higiene'], ['limpeza', 'Limpeza'], ['utilidades', 'Utilidades'], ['outros', 'Outros'],
+];
+const ACOUGUE = ['carne', 'carnes', 'boi', 'bovina', 'bovino', 'frango', 'galinha', 'porco', 'suino', 'suina', 'peixe', 'pescado', 'linguica', 'salsicha'];
+
+// "2 kg carne" -> { qtd: '2 kg', nome: 'carne' }
+const UNIDADES = 'kg|g|gr|l|lt|ml|un|und|unid|pct|pacote|pacotes|cx|caixa|caixas|dz|duzia|lata|latas|garrafa|garrafas|pc|bandeja|bandejas|maco|macos|rolo|rolos|fardo|fardos';
+function separarQuantidade(texto) {
+  const m = String(texto).trim().match(new RegExp(`^(\\d+(?:[.,]\\d+)?|meio|meia)\\s*(${UNIDADES})?\\.?\\s+(?:de\\s+)?(.+)$`, 'i'));
+  if (!m) return { qtd: null, nome: texto };
+  return { qtd: `${m[1]}${m[2] ? ' ' + m[2].toLowerCase() : ''}`, nome: m[3] };
+}
+
+// Seção do item: a escolhida por vocês; senão pelo nome; senão pela oferta encontrada
+function secaoDoItem(item, ofertasItem) {
+  if (item.secao) return item.secao;
+  const { nome } = separarQuantidade(item.texto);
+  const n = ctx.normalizar(nome);
+  if (ACOUGUE.some((w) => n === w || n.startsWith(w + ' ') || n.startsWith('carne '))) return 'carnes';
+  const produto = ctx.estado.produtos?.find((p) => ctx.normalizar(p.nome_canonico) === n);
+  return categoriaPorTexto(nome) ?? produto?.categoria ?? ofertasItem?.[0]?.categoria ?? 'outros';
+}
+
+async function mudarSecao(id, secao) {
+  const item = itens.find((i) => i.id === id);
+  const antes = item.secao;
+  item.secao = secao;
+  desenhar();
+  const r = await ctx.sb.from('lista_item').update({ secao }).eq('id', id);
+  if (r.error) { item.secao = antes; desenhar(); avisar('Não foi possível mudar a seção.'); }
+}
+
 const singular = (w) => (w.length > 4 && w.endsWith('s') ? w.slice(0, -1) : w);
 
 // Ofertas que combinam com o texto do item, as melhores primeiro
 function ofertasDoItem(texto) {
-  const palavras = ctx.normalizar(texto).split(' ').filter((w) => w.length > 1 && !['de', 'da', 'do', 'kg', 'un', 'pct'].includes(w) && !/^\d/.test(w));
+  const palavras = ctx.normalizar(separarQuantidade(texto).nome).split(' ').filter((w) => w.length > 1 && !['de', 'da', 'do', 'kg', 'un', 'pct'].includes(w) && !/^\d/.test(w));
   if (!palavras.length) return [];
   const frase = palavras.map(singular).join(' ');
   const ampla = AMPLAS[frase] ?? AMPLAS[palavras.join(' ')];
@@ -70,7 +105,7 @@ function ofertasDoItem(texto) {
 // ---------- dados ----------
 
 async function carregarItens() {
-  const r = await ctx.sb.from('lista_item').select('id, texto, comprado, criado_em').order('criado_em', { ascending: true });
+  const r = await ctx.sb.from('lista_item').select('id, texto, comprado, criado_em, secao').order('criado_em', { ascending: true });
   if (r.error) throw r.error;
   itens = r.data;
 }
@@ -78,7 +113,7 @@ async function carregarItens() {
 async function adicionar(texto) {
   const t = texto.trim().replace(/\s+/g, ' ').slice(0, 120);
   if (!t) return;
-  const novo = { id: crypto.randomUUID(), texto: ctx.titulo(t), comprado: false, criado_em: new Date().toISOString() };
+  const novo = { id: crypto.randomUUID(), texto: t, comprado: false, criado_em: new Date().toISOString(), secao: null };
   itens.push(novo);
   desenhar();
   const r = await ctx.sb.from('lista_item').insert({ ...novo, casa_id: ctx.estado.casaId });
@@ -220,22 +255,38 @@ function desenhar() {
   }
 
   if (modo === 'mercado') {
-    // Só o checklist: itens grandes, a melhor oferta numa linha
-    corpo.innerHTML = `<section class="cartao checklist">
-      ${[...pendentes, ...comprados].map((i) => {
-        const melhor = !i.comprado && porItem.get(i.id)?.[0];
-        return `<div class="item-check${i.comprado ? ' feito' : ''}" data-id="${i.id}">
-          <button class="check${i.comprado ? ' marcado' : ''}" data-acao="marcar" aria-label="${i.comprado ? 'Desmarcar' : 'Marcar'} ${esc(i.texto)}">${i.comprado ? '✓' : ''}</button>
-          <button class="texto-item" data-acao="marcar">
-            <span class="nome">${esc(i.texto)}</span>
-            ${melhor ? `<span class="resumo">Oferta: ${esc(melhor.rede)} · ${brl(melhor.preco)}${melhor.preco_por === 'embalagem' ? '' : '/' + esc(melhor.preco_por)}</span>` : ''}
-          </button>
-        </div>`;
-      }).join('')}
-      ${comprados.length ? `<p class="aviso progresso-lista">${comprados.length} de ${itens.length} no carrinho</p>` : ''}
-    </section>
-    ${comprados.length ? '<button class="link discreto" id="limpar">Limpar itens comprados</button>' : ''}`;
+    // Checklist por seção do mercado; comprados descem para o fim de cada seção
+    const grupos = new Map(SECOES.map(([k]) => [k, []]));
+    for (const i of [...pendentes, ...comprados]) {
+      const k = secaoDoItem(i, porItem.get(i.id));
+      (grupos.get(k) ?? grupos.get('outros')).push(i);
+    }
+    const opcoes = (atual) => SECOES.map(([k, rot]) => `<option value="${k}" ${k === atual ? 'selected' : ''}>${ICONE_CATEGORIA[k] ?? ''} ${rot}</option>`).join('');
+    corpo.innerHTML = `${[...grupos.entries()].filter(([, l]) => l.length).map(([k, lista]) => {
+      const rotulo = SECOES.find(([c]) => c === k)[1];
+      const faltam = lista.filter((i) => !i.comprado).length;
+      return `<section class="cartao checklist">
+        <h2 class="secao-titulo"><span>${ICONE_CATEGORIA[k] ?? '🛒'} ${rotulo}</span><span class="conta">${faltam ? `${faltam} faltando` : 'ok ✓'}</span></h2>
+        ${lista.map((i) => {
+          const melhor = !i.comprado && porItem.get(i.id)?.[0];
+          const { qtd, nome } = separarQuantidade(i.texto);
+          return `<div class="item-check${i.comprado ? ' feito' : ''}" data-id="${i.id}">
+            <button class="check${i.comprado ? ' marcado' : ''}" data-acao="marcar" aria-label="${i.comprado ? 'Desmarcar' : 'Marcar'} ${esc(i.texto)}">${i.comprado ? '✓' : ''}</button>
+            <button class="texto-item" data-acao="marcar">
+              <span class="nome">${qtd ? `<span class="qtd">${esc(qtd)}</span> ` : ''}${esc(ctx.titulo(nome))}</span>
+              ${melhor ? `<span class="resumo">Oferta: ${esc(melhor.rede)} · ${brl(melhor.preco)}${melhor.preco_por === 'embalagem' ? '' : '/' + esc(melhor.preco_por)}</span>` : ''}
+            </button>
+            <label class="mudar-secao" title="Mudar de seção"><span aria-hidden="true">⇅</span>
+              <select data-secao aria-label="Seção de ${esc(i.texto)}">${opcoes(k)}</select></label>
+          </div>`;
+        }).join('')}
+      </section>`;
+    }).join('')}
+    ${comprados.length ? `<p class="aviso progresso-lista">${comprados.length} de ${itens.length} no carrinho</p><button class="link discreto" id="limpar">Limpar itens comprados</button>` : ''}`;
     ligarBotoes(corpo);
+    corpo.querySelectorAll('select[data-secao]').forEach((sel) => {
+      sel.onchange = () => mudarSecao(sel.closest('[data-id]').dataset.id, sel.value);
+    });
     return;
   }
 
@@ -256,7 +307,7 @@ function desenhar() {
           <div class="linha-item">
             <button class="check" data-acao="marcar" aria-label="Marcar ${esc(i.texto)} como comprado"></button>
             <button class="texto-item" data-acao="abrir" ${lista.length ? `aria-expanded="${!!aberto}"` : 'disabled'}>
-              <span class="nome">${esc(i.texto)}</span>
+              <span class="nome">${(() => { const { qtd, nome } = separarQuantidade(i.texto); return `${qtd ? `<span class="qtd">${esc(qtd)}</span> ` : ''}${esc(ctx.titulo(nome))}`; })()}</span>
               <span class="resumo">${resumo}${lista.length ? (aberto ? ' ▴' : ' ▾') : ''}</span>
               ${redesItem.length ? `<span class="redes-item">${redesItem.slice(0, 4).map((r) => marcaRede(r, 'logo-micro')).join('')}</span>` : ''}
             </button>

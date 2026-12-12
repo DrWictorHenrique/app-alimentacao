@@ -112,3 +112,8 @@ create policy "membros da casa" on public.lista_item for all to authenticated
 revoke all on public.lista_item from anon;
 revoke all on public.lista_item from authenticated;
 grant select, insert, update, delete on public.lista_item to authenticated;
+
+-- Lista ao vivo e seção escolhida para cada item
+alter publication supabase_realtime add table public.lista_item;
+alter table public.lista_item add column if not exists secao text
+  check (secao is null or secao in ('hortifruti', 'padaria', 'carnes', 'frios e laticínios', 'mercearia', 'congelados', 'bebidas', 'bebidas alcoólicas', 'higiene', 'limpeza', 'utilidades', 'outros'));

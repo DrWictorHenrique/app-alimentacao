@@ -263,3 +263,9 @@ nav.abas button { min-width: 0; }
   nav.abas { justify-content: center; gap: 24px; }
   nav.abas button { max-width: 120px; }
 }
+.secao-titulo { display: flex; justify-content: space-between; align-items: center; margin: 4px 0 0; }
+.secao-titulo .conta { font-size: 12px; font-weight: 600; color: var(--texto-2); text-transform: none; letter-spacing: 0; }
+.qtd { display: inline-block; background: var(--verde-claro); color: var(--verde); font-weight: 700; font-size: .85em; border-radius: 6px; padding: 1px 7px; margin-right: 2px; }
+.feito .qtd { background: var(--linha); color: var(--texto-2); }
+.mudar-secao { position: relative; flex-shrink: 0; width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; color: #9AA39E; font-size: 18px; }
+.mudar-secao select { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }

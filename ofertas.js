@@ -56,8 +56,24 @@ const PALAVRAS = [
   ['melancia', '🍉', 'hortifruti'], ['limao', '🍋', 'hortifruti'], ['cenoura', '🥕', 'hortifruti'], ['alface', '🥬', 'hortifruti'],
   ['brocolis', '🥦', 'hortifruti'], ['sabao', '🧼', 'limpeza'], ['detergente', '🧽', 'limpeza'], ['amaciante', '🧺', 'limpeza'],
   ['desinfetante', '🧽', 'limpeza'], ['papel higienico', '🧻', 'higiene'], ['shampoo', '🧴', 'higiene'], ['sabonete', '🧼', 'higiene'],
-  ['creme dental', '🪥', 'higiene'], ['fralda', '👶', 'higiene'], ['racao', '🐾', 'outros'],
+  ['creme dental', '🪥', 'higiene'], ['desodorante', '🧴', 'higiene'], ['condicionador', '🧴', 'higiene'], ['absorvente', '🧴', 'higiene'],
+  ['escova', '🪥', 'higiene'], ['fio dental', '🪥', 'higiene'], ['papel toalha', '🧻', 'limpeza'], ['agua sanitaria', '🧽', 'limpeza'],
+  ['esponja', '🧽', 'limpeza'], ['saco de lixo', '🗑️', 'limpeza'], ['multiuso', '🧽', 'limpeza'], ['lava roupa', '🧺', 'limpeza'],
+  ['farinha', '🌾', 'mercearia'], ['sal', '🧂', 'mercearia'], ['molho', '🥫', 'mercearia'], ['extrato', '🥫', 'mercearia'], ['atum', '🐟', 'mercearia'],
+  ['milho', '🌽', 'mercearia'], ['aveia', '🌾', 'mercearia'], ['granola', '🌾', 'mercearia'], ['mel', '🍯', 'mercearia'], ['tempero', '🧂', 'mercearia'],
+  ['requeijao', '🧀', 'frios e laticínios'], ['creme de leite', '🥛', 'frios e laticínios'], ['leite condensado', '🥫', 'mercearia'], ['mussarela', '🧀', 'frios e laticínios'],
+  ['peito de peru', '🥓', 'frios e laticínios'], ['salame', '🥓', 'frios e laticínios'], ['margarina', '🧈', 'frios e laticínios'],
+  ['batata palha', '🥔', 'mercearia'], ['pao de forma', '🍞', 'padaria'], ['torrada', '🍞', 'padaria'], ['hamburguer', '🍔', 'congelados'],
+  ['nugget', '🍗', 'congelados'], ['gelo', '🧊', 'congelados'], ['abobrinha', '🥒', 'hortifruti'], ['pepino', '🥒', 'hortifruti'],
+  ['pimentao', '🫑', 'hortifruti'], ['mamao', '🥭', 'hortifruti'], ['manga', '🥭', 'hortifruti'], ['abacate', '🥑', 'hortifruti'], ['kiwi', '🥝', 'hortifruti'],
+  ['repolho', '🥬', 'hortifruti'], ['couve', '🥬', 'hortifruti'], ['rucula', '🥬', 'hortifruti'], ['mandioca', '🥔', 'hortifruti'], ['ovos', '🥚', 'mercearia'], ['fralda', '👶', 'higiene'], ['racao', '🐾', 'outros'],
 ];
+
+// Categoria (seção do mercado) pelo nome digitado; null se não reconhecer
+export function categoriaPorTexto(texto) {
+  const n = ctx.normalizar(texto);
+  return PALAVRAS.find(([p]) => new RegExp(`(^|\\s)${p}`).test(n))?.[2] ?? null;
+}
 
 function classificar(o) {
   const n = ctx.normalizar(o.texto_original);
