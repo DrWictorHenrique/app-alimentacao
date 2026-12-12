@@ -117,6 +117,92 @@ async function sugerirProdutos(itens, existentes) {
   return []; // sem sugestão, o app pede para vocês preencherem
 }
 
+// ---------- Nota por foto ou PDF (quando o QR Code não lê) ----------
+
+const TIPOS_ARQUIVO = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'application/pdf'];
+const ESQUEMA_NOTA = {
+  type: 'OBJECT',
+  properties: {
+    emitente: { type: 'STRING', nullable: true, description: 'razão social do supermercado' },
+    cnpj: { type: 'STRING', nullable: true, description: 'só os 14 dígitos' },
+    endereco: { type: 'STRING', nullable: true },
+    numero: { type: 'STRING', nullable: true },
+    serie: { type: 'STRING', nullable: true },
+    emissao: { type: 'STRING', nullable: true, description: 'data e hora de emissão: AAAA-MM-DDTHH:MM:SS' },
+    chave: { type: 'STRING', nullable: true, description: 'chave de acesso, só os 44 dígitos' },
+    valor_bruto: { type: 'NUMBER', nullable: true, description: 'valor total dos produtos' },
+    desconto: { type: 'NUMBER', nullable: true },
+    valor_pago: { type: 'NUMBER', nullable: true, description: 'valor a pagar' },
+    itens: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          codigo: { type: 'STRING', nullable: true },
+          descricao: { type: 'STRING', description: 'descrição exatamente como impressa' },
+          quantidade: { type: 'NUMBER' },
+          unidade: { type: 'STRING', description: 'UN, KG, PC, L…' },
+          valor_unitario: { type: 'NUMBER' },
+          valor_total: { type: 'NUMBER' },
+        },
+        required: ['descricao', 'quantidade', 'unidade', 'valor_unitario', 'valor_total'],
+      },
+    },
+  },
+  required: ['itens'],
+};
+
+async function lerNotaPorImagem(arquivos) {
+  if (!CHAVE_IA) throw new Error('GEMINI_API_KEY não configurada.');
+  const partes = arquivos.map((a) => ({ inline_data: { mime_type: a.mime, data: a.base64 } }));
+  partes.push({ text: [
+    'Foto(s) ou PDF de um cupom de NFC-e (nota fiscal de consumidor) de supermercado do Paraná. Se houver várias fotos, são partes do mesmo cupom, em ordem; não repita itens que aparecem em duas fotos.',
+    'Extraia cada item com código, descrição exatamente como impressa, quantidade, unidade, valor unitário e valor total, e os dados do cabeçalho e dos totais.',
+    'Números em formato brasileiro: 1.234,56 = 1234.56. Quantidade em KG pode ter 3 casas (0,742).',
+    'A chave de acesso tem 44 dígitos (aparece em grupos de 4). Não invente: se não estiver legível, deixe nulo.',
+  ].join('\n') });
+  let ultimoErro = '';
+  for (const modelo of [...new Set(MODELOS)]) {
+    for (let tentativa = 0; tentativa < 2; tentativa++) {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': CHAVE_IA },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: partes }],
+          generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: ESQUEMA_NOTA, mediaResolution: 'MEDIA_RESOLUTION_HIGH' },
+        }),
+      });
+      const dados = await r.json().catch(() => ({}));
+      if (r.ok) {
+        const bruto = dados?.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
+        const n = JSON.parse(bruto);
+        const digitos = (v) => String(v ?? '').replace(/\D/g, '');
+        const chave = digitos(n.chave);
+        return {
+          chave: chave.length === 44 ? chave : null,
+          nota: {
+            emitente: n.emitente ?? null,
+            cnpj: digitos(n.cnpj).length === 14 ? digitos(n.cnpj) : null,
+            endereco: n.endereco ?? null,
+            numero: n.numero ?? null,
+            serie: n.serie ?? null,
+            emissao: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(n.emissao ?? '') ? n.emissao.slice(0, 19) + '-03:00' : null,
+            valor_bruto: n.valor_bruto ?? null,
+            desconto: n.desconto ?? 0,
+            valor_pago: n.valor_pago ?? null,
+            itens: (n.itens ?? []).map((i, k) => ({ n: k + 1, codigo: i.codigo ?? null, descricao: i.descricao, quantidade: i.quantidade, unidade: String(i.unidade ?? 'UN').toUpperCase(), valor_unitario: i.valor_unitario, valor_total: i.valor_total })),
+          },
+        };
+      }
+      ultimoErro = `${modelo}: ${dados?.error?.message ?? r.status}`;
+      if ([401, 403].includes(r.status)) throw new Error(ultimoErro);
+      if (![429, 500, 503].includes(r.status)) break;
+      await new Promise((ok) => setTimeout(ok, 3000 * (tentativa + 1)));
+    }
+  }
+  throw new Error('Não foi possível ler a foto. ' + ultimoErro);
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cabecalhos(req) });
   if (req.method !== 'POST') return resposta(req, 405, { erro: 'Use POST.' });
@@ -125,14 +211,28 @@ Deno.serve(async (req) => {
   try {
     if (!(await ehMembro(auth))) return resposta(req, 403, { erro: 'Acesso negado.' });
     const corpo = await req.json();
-    const chave = chaveDoQr(corpo.url ?? '');
-    if (!chave) return resposta(req, 400, { erro: 'QR Code não reconhecido como nota fiscal.' });
-
-    const { html, url } = await baixarNota(corpo.url);
-    const nota = lerHtmlNfce(html);
+    let chave, url, nota, origem;
+    if (Array.isArray(corpo.arquivos)) {
+      // Foto(s) ou PDF do cupom: até 6 arquivos, 12 MB no total
+      const arquivos = corpo.arquivos.filter((a) => TIPOS_ARQUIVO.includes(a?.mime) && typeof a.base64 === 'string');
+      const bytes = arquivos.reduce((t, a) => t + a.base64.length * 0.75, 0);
+      if (!arquivos.length || arquivos.length > 6 || bytes > 12 * 1024 * 1024) {
+        return resposta(req, 400, { erro: 'Envie de 1 a 6 fotos (ou um PDF), até 12 MB no total.' });
+      }
+      ({ chave, nota } = await lerNotaPorImagem(arquivos));
+      if (!nota.itens.length) return resposta(req, 422, { erro: 'Não encontrei itens na foto. Tente com mais luz e o cupom inteiro.' });
+      url = null;
+      origem = 'foto';
+    } else {
+      chave = chaveDoQr(corpo.url ?? '');
+      if (!chave) return resposta(req, 400, { erro: 'QR Code não reconhecido como nota fiscal.' });
+      ({ html: nota, url } = await baixarNota(corpo.url));
+      nota = lerHtmlNfce(nota);
+      origem = 'qr';
+    }
 
     // Já foi importada?
-    const repetida = await rest(auth, `nota_fiscal?select=id&chave_nfce=eq.${chave}&limit=1`);
+    const repetida = chave ? await rest(auth, `nota_fiscal?select=id&chave_nfce=eq.${chave}&limit=1`) : [];
 
     // Mercado pelo CNPJ
     const mercados = nota.cnpj ? await rest(auth, `mercado?select=id,rede,unidade&cnpj=eq.${nota.cnpj}&limit=1`) : [];
@@ -159,7 +259,7 @@ Deno.serve(async (req) => {
 
     return resposta(req, 200, {
       ja_importada: repetida.length > 0,
-      nota: { chave, url, ...nota, itens: undefined },
+      nota: { chave, url, origem, ...nota, itens: undefined },
       mercado,
       itens,
     });

@@ -1,8 +1,7 @@
 -- RASCUNHO (sandbox) — NÃO APLICADO no banco. Revisar antes de rodar.
 -- Próximas etapas: lista ao vivo, tempo até cada mercado, cardápio de marmitas e despensa.
 
--- 1. Lista atualiza sozinha no outro celular (Realtime respeita o RLS)
-alter publication supabase_realtime add table public.lista_item;
+-- 1. Lista ao vivo: JÁ APLICADO em 12/12 (alter publication supabase_realtime add table public.lista_item)
 
 -- 2. Lista: quantidade opcional e ligação com o produto conhecido
 alter table public.lista_item add column if not exists quantidade text;          -- "2 kg", "1 pacote"
@@ -10,9 +9,7 @@ alter table public.lista_item add column if not exists produto_id uuid reference
 alter table public.lista_item add column if not exists origem text not null default 'manual'
   check (origem in ('manual', 'cardapio', 'despensa', 'fixo'));
 
--- 3. Tempo para decidir 1 ou 2 mercados (minutos, saindo de casa)
-alter table public.mercado add column if not exists minutos_ida smallint check (minutos_ida between 0 and 240);
-alter table public.mercado add column if not exists minutos_na_loja smallint check (minutos_na_loja between 0 and 240);
+-- 3. (Tempo até o mercado: descartado, não é necessário)
 
 -- 4. Receitas e cardápio de marmitas
 create table if not exists public.receita (

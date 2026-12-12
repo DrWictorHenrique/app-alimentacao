@@ -5,7 +5,7 @@ Tudo aqui está só no ramo `sandbox`. Nada foi aplicado no app em uso, no banco
 ## Já feito no sandbox (código pronto, não publicado)
 
 - **Lista ao vivo:** quando um dos dois marca ou adiciona um item, a lista atualiza no outro celular. Só funciona depois de rodar o item 1 do `06-proximas-etapas.sql`.
-- **Itens frequentes:** os itens já usados aparecem como atalhos ("+ Café", "+ Papel higiênico") para voltar à lista com um toque.
+
 - **Esconder oferta:** um × em cada cartão some com uma leitura errada ou uma oferta sem interesse. A escolha fica guardada neste celular.
 - **Computador:** a tela fica mais larga e as ofertas ocupam mais colunas.
 
@@ -28,10 +28,6 @@ Diferenciais que nenhum deles tem e este app já tem: os encartes de Curitiba li
    - Agrupar pelos corredores do mercado: hortifruti, açougue, frios, mercearia, limpeza.
    - Itens fixos de higiene e limpeza que voltam sozinhos.
    - Ao ler a nota, marcar como comprado o que estava na lista.
-2. **Ir a 1 ou 2 mercados.**
-   - Pede o tempo de ida e o tempo na loja de cada mercado (`minutos_ida`, `minutos_na_loja`).
-   - Recomenda o 2º mercado só quando a economia estimada compensa o tempo a mais.
-   - O valor por hora de vocês é configurável e vem com um padrão.
 3. **Cardápio de marmitas.**
    - Receitas com porções, das quais cerca de 25 marmitas para 7 dias.
    - O app soma os ingredientes, desconta o que já tem na despensa e manda o resto para a lista.

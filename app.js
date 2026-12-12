@@ -1,8 +1,8 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
-import { configurarImportacao, telaLerNota, telaImportarEncarte, buscarOfertas } from './importar.js?v=6';
-import { configurarLista, telaLista } from './lista.js?v=11';
-import { configurarOfertas, telaOfertas } from './ofertas.js?v=8';
+import { configurarImportacao, telaLerNota, telaImportarEncarte, buscarOfertas } from './importar.js?v=7';
+import { configurarLista, telaLista } from './lista.js?v=12';
+import { configurarOfertas, telaOfertas } from './ofertas.js?v=9';
 
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 

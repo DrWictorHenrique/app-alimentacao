@@ -70,6 +70,9 @@ export async function telaLerNota() {
       <p class="aviso" id="status">Abrindo a câmera…</p>
       <label class="botao secundario arquivo">Tirar foto do QR Code
         <input type="file" accept="image/*" capture="environment" id="foto-qr" hidden></label>
+      <label class="botao secundario arquivo">QR cortado? Foto ou PDF da nota inteira
+        <input type="file" accept="image/*,application/pdf" multiple id="foto-nota" hidden></label>
+      <p class="aviso">Pode mandar várias fotos se o cupom for comprido. A IA lê os itens direto da foto.</p>
       <label>Ou cole o link da nota<input id="link-nota" inputmode="url" placeholder="http://www.fazenda.pr.gov.br/nfce/qrcode?p=…"></label>
       <button class="botao" id="usar-link">Ler link</button>
       <p class="erro" id="erro" hidden></p>
@@ -80,6 +83,8 @@ export async function telaLerNota() {
   $('#usar-link').onclick = () => { const v = $('#link-nota').value.trim(); if (v) processarLink(v); };
 
   let jsQR;
+  // A foto da nota funciona mesmo se o leitor de QR não carregar
+  $('#foto-nota').onchange = (ev) => lerFotosDaNota([...(ev.target.files ?? [])], jsQR);
   try {
     jsQR = (await import(FUNCOES_QR)).default;
   } catch {
@@ -97,6 +102,45 @@ export async function telaLerNota() {
   };
 
   await iniciarCamera(jsQR, processarLink);
+}
+
+// Reduz a foto (cupom longo fica legível a 2400 px) e devolve em base64
+async function prepararImagem(arquivo) {
+  const bmp = await createImageBitmap(arquivo);
+  const escala = Math.min(1, 2400 / Math.max(bmp.width, bmp.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bmp.width * escala);
+  canvas.height = Math.round(bmp.height * escala);
+  canvas.getContext('2d').drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  const url = canvas.toDataURL('image/jpeg', 0.85);
+  return { mime: 'image/jpeg', base64: url.split(',')[1] };
+}
+
+async function lerFotosDaNota(arquivos, jsQR) {
+  if (!arquivos.length) return;
+  pararCamera();
+  erroNaTela('');
+  const status = $('#status');
+  if (arquivos.length > 6) { erroNaTela('Mande no máximo 6 fotos.'); return; }
+  try {
+    // Primeiro tenta o QR Code nas fotos: é mais exato e não gasta IA
+    if (jsQR) {
+      for (const a of arquivos.filter((f) => f.type.startsWith('image/'))) {
+        status.textContent = 'Procurando o QR Code…';
+        const texto = await lerQrDeFoto(a, jsQR);
+        if (texto && /fazenda\.pr\.gov\.br\/nfce/i.test(texto)) { processarLink(texto); return; }
+      }
+    }
+    status.textContent = 'Lendo a nota pela foto… (até 1 minuto)';
+    const enviados = await Promise.all(arquivos.map(async (a) => (a.type === 'application/pdf'
+      ? { mime: 'application/pdf', base64: await paraBase64(a) }
+      : prepararImagem(a))));
+    const dados = await chamarFuncao('ler-nfce', { arquivos: enviados });
+    telaConferirNota(dados);
+  } catch (e) {
+    erroNaTela('Não foi possível ler a foto: ' + e.message);
+    status.textContent = '';
+  }
 }
 
 async function iniciarCamera(jsQR, aoLer) {
@@ -232,6 +276,7 @@ function telaConferirNota(d) {
         <label>Unidade (bairro)<input id="nova-unidade" value="${esc(palpite.unidade)}"></label>
       </div>
       <p class="aviso">${esc(d.nota.endereco ?? '')}</p>
+      ${d.nota.origem === 'foto' ? `<p class="erro">Lida pela foto: confira os valores. Soma dos itens: ${brl(d.itens.reduce((t, i) => t + Number(i.valor_total || 0), 0))}${d.nota.valor_bruto ? ` · total da nota: ${brl(d.nota.valor_bruto)}` : ''}.${d.nota.emissao ? '' : ' Data não lida: será usada a de hoje.'}</p>` : ''}
     </section>
     ${d.nota.desconto > 0 ? `
     <section class="cartao destaque">
@@ -349,7 +394,7 @@ async function salvarNota() {
       total: nota.valor_pago,
       valor_bruto: nota.valor_bruto,
       desconto: nota.desconto ?? 0,
-      origem: 'qr',
+      origem: nota.origem ?? 'qr',
       url_consulta: nota.url,
     }).select('id').single();
     if (rNota.error) {
