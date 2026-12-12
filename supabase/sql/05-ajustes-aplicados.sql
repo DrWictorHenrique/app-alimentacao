@@ -165,3 +165,6 @@ create table if not exists public.marmita_estoque (
   feita_em date not null default current_date
 );
 update public.mercado set rede = 'Assaí Atacadista' where rede ilike 'SENDAS%';
+
+-- Despensa: tamanho de cada unidade (garrafa, lata, pacote), preenchido pelas notas
+alter table public.despensa_item add column if not exists tamanho numeric(10,3) check (tamanho is null or tamanho > 0);

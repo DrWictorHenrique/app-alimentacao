@@ -17,6 +17,15 @@ const ATALHOS = { kg: [100, 250, 500], L: [100, 250, 500], un: [1, 2, 6] };
 const rotuloAtalho = (u, v) => (u === 'kg' ? `${v} g` : u === 'L' ? `${v} ml` : `${v}`);
 const emBase = (u, v) => (u === 'un' ? v : v / 1000);
 
+// Itens com tamanho conhecido (garrafa, lata, pacote): mostra "12 × 500 ml"
+const porUnidadeDe = (d) => Number(d.tamanho) > 0 && d.unidade !== 'un';
+function qtdTexto(d) {
+  if (!porUnidadeDe(d)) return fmt(d.quantidade, d.unidade);
+  const n = Number(d.quantidade) / Number(d.tamanho);
+  const inteiro = Math.abs(n - Math.round(n)) < 0.02;
+  return `${inteiro ? Math.round(n) : '≈' + String(Math.round(n * 10) / 10).replace('.', ',')} × ${fmt(d.tamanho, d.unidade)}`;
+}
+
 // Onde guardar, pela categoria do produto
 export function localPorCategoria(categoria) {
   if (['congelados'].includes(categoria)) return 'freezer';
@@ -45,13 +54,16 @@ export async function darEntrada(linhas) {
     const doProduto = linhas.filter((l) => l.produto.id === id);
     const soma = doProduto.reduce((t, l) => t + Number(l.conteudo || 0), 0);
     const p = doProduto[0].produto;
+    // Tamanho de cada unidade (garrafa de 500 ml, pacote de 500 g), quando comprado em unidades inteiras
+    const comUnidade = doProduto.find((l) => Number.isInteger(Number(l.quantidade)) && Number(l.quantidade) > 0 && Number(l.conteudo) > 0);
+    const tamanho = comUnidade && p.unidade_base !== 'un' ? Number(comUnidade.conteudo) / Number(comUnidade.quantidade) : null;
     const atual = (atuais ?? []).find((a) => a.produto_id === id);
     if (atual) {
-      await sb.from('despensa_item').update({ quantidade: Number(atual.quantidade) + soma, atualizado_em: new Date().toISOString() }).eq('id', atual.id);
+      await sb.from('despensa_item').update({ quantidade: Number(atual.quantidade) + soma, atualizado_em: new Date().toISOString(), ...(tamanho ? { tamanho } : {}) }).eq('id', atual.id);
     } else {
       await sb.from('despensa_item').insert({
         casa_id: estado.casaId, produto_id: id, texto: p.marca ? `${p.nome_canonico} · ${p.marca}` : p.nome_canonico,
-        quantidade: soma, unidade: ['kg', 'L', 'un'].includes(p.unidade_base) ? p.unidade_base : 'un', local: localPorCategoria(p.categoria),
+        quantidade: soma, unidade: ['kg', 'L', 'un'].includes(p.unidade_base) ? p.unidade_base : 'un', local: localPorCategoria(p.categoria), tamanho,
       });
     }
   }
@@ -96,7 +108,7 @@ export async function registrarPreparo(receita, vezes) {
 
 async function carregar() {
   const [ri, rm] = await Promise.all([
-    ctx.sb.from('despensa_item').select('id, produto_id, texto, quantidade, unidade, local, minimo, validade, atualizado_em').order('texto'),
+    ctx.sb.from('despensa_item').select('id, produto_id, texto, quantidade, unidade, local, minimo, validade, atualizado_em, tamanho').order('texto'),
     ctx.sb.from('marmita_estoque').select('id, receita_id, nome, quantidade, feita_em').gt('quantidade', 0).order('feita_em'),
   ]);
   if (ri.error) throw ri.error;
@@ -210,10 +222,24 @@ function desenhar() {
             <span class="nome">${esc(d.texto)}</span>
             <span class="resumo">${LOCAIS.find(([k]) => k === d.local)?.[1] ?? ''}${d.validade ? ` · vence ${d.validade.slice(8, 10)}/${d.validade.slice(5, 7)}` : ''}${d.minimo != null ? ` · mínimo ${fmt(d.minimo, d.unidade)}` : ''}${vencendo(d) ? ' · ⏰' : ''}</span>
           </div>
-          <button class="qtd-botao" data-abrir aria-expanded="${aberto === d.id}" aria-label="Usar ou repor ${esc(d.texto)}">${fmt(d.quantidade, d.unidade)}</button>
+          <button class="qtd-botao" data-abrir aria-expanded="${aberto === d.id}" aria-label="Usar ou repor ${esc(d.texto)}">${qtdTexto(d)}</button>
           <button class="remover" data-editar aria-label="Editar ${esc(d.texto)}">⋯</button>
         </div>
-        ${aberto === d.id ? `<div class="painel-uso">
+        ${aberto === d.id && porUnidadeDe(d) ? `<div class="painel-uso">
+          <p class="rotulo-uso">Usei (${fmt(d.tamanho, d.unidade)} cada) · total ${fmt(d.quantidade, d.unidade)}</p>
+          <div class="chips">${[1, 2, 6].map((v) => `<button class="chip" data-usar="${v * Number(d.tamanho)}">− ${v}</button>`).join('')}
+            <button class="chip" data-usar="${Number(d.quantidade)}">Acabou</button></div>
+          <p class="rotulo-uso">Comprei mais</p>
+          <div class="chips">${[1, 6, 12].map((v) => `<button class="chip" data-usar="${-v * Number(d.tamanho)}">+ ${v}</button>`).join('')}</div>
+          ${d.unidade === 'kg' ? `<p class="rotulo-uso">Ou em gramas</p>
+          <div class="chips">${ATALHOS.kg.map((v) => `<button class="chip" data-usar="${v / 1000}">− ${v} g</button>`).join('')}</div>` : ''}
+          <form class="outra-qtd" data-outra data-tamanho="${d.unidade === 'L' ? Number(d.tamanho) : ''}">
+            <input name="v" inputmode="decimal" placeholder="Outra quantidade" aria-label="Quantidade">
+            <span>${d.unidade === 'L' ? 'un' : 'g'}</span>
+            <button class="botao secundario pequeno" name="usei" value="1">Usei</button>
+            <button class="botao secundario pequeno" name="tenho" value="1">Tenho</button>
+          </form>
+        </div>` : aberto === d.id ? `<div class="painel-uso">
           <p class="rotulo-uso">Usei</p>
           <div class="chips">${ATALHOS[d.unidade].map((v) => `<button class="chip" data-usar="${emBase(d.unidade, v)}">− ${rotuloAtalho(d.unidade, v)}</button>`).join('')}
             <button class="chip" data-usar="${Number(d.quantidade)}">Acabou</button></div>
@@ -244,7 +270,7 @@ function desenhar() {
       const d = itemDe(f);
       const v = Number(String(f.v.value).replace(',', '.'));
       if (!(v >= 0)) return;
-      const q = emBase(d.unidade, v);
+      const q = f.dataset.tamanho ? v * Number(f.dataset.tamanho) : emBase(d.unidade, v);
       mudar(d, ev.submitter?.name === 'tenho' ? q : Number(d.quantidade) - q);
       aberto = null;
     };

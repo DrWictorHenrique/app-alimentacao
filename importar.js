@@ -450,7 +450,7 @@ async function salvarNota() {
       if (r.error) throw r.error;
       // Entrada na despensa (se falhar, a nota continua salva)
       try {
-        await ctx.darEntrada(precos.map((pr) => ({ produto: estado.produtos.find((p) => p.id === pr.produto_id), conteudo: pr.conteudo })).filter((l) => l.produto));
+        await ctx.darEntrada(precos.map((pr) => ({ produto: estado.produtos.find((p) => p.id === pr.produto_id), conteudo: pr.conteudo, quantidade: pr.quantidade })).filter((l) => l.produto));
       } catch (e) { console.error('Despensa:', e); }
     }
     await Promise.all([carregarProdutos(), carregarMercados()]);
