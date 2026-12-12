@@ -300,3 +300,12 @@ nav.abas button { min-width: 0; }
 .preparo { white-space: pre-line; margin: 0; line-height: 1.5; }
 textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--borda); border-radius: 10px; font: inherit; font-size: 16px; resize: vertical; background: #FFFFFF; }
 .botao.perigo { color: #B3261E; border-color: #E8B4B0; }
+/* ---------- Despensa ---------- */
+#corpo-despensa { display: flex; flex-direction: column; gap: 12px; }
+.freezer h2 { margin: 0; }
+.item-despensa { border-bottom: 1px solid var(--linha); }
+.item-despensa:last-child { border-bottom: 0; }
+.item-despensa .texto-item { cursor: default; }
+.qtd-despensa { min-width: 64px !important; font-size: 14px; }
+.item-despensa.acabando .nome { color: #B3261E; }
+.semana li .botao.pequeno { min-height: 34px; padding: 4px 10px; }

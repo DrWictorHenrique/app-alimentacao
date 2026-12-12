@@ -159,7 +159,7 @@ async function tirarDaSemana(id) {
 }
 
 async function enviarParaLista() {
-  const ingredientes = somarIngredientes();
+  const ingredientes = await ctx.faltaComprar(somarIngredientes()); // desconta o que já tem em casa
   if (!ingredientes.length) return;
   const { data: naLista } = await ctx.sb.from('lista_item').select('texto').eq('comprado', false);
   const jaTem = new Set((naLista ?? []).map((i) => ctx.normalizar(separarQuantidade(i.texto).nome)));
@@ -169,7 +169,8 @@ async function enviarParaLista() {
     if (!ok) return;
   }
   const pulados = ingredientes.length - novos.length;
-  avisar(`${novos.length} ingrediente(s) enviados para a Lista.${pulados ? ` ${pulados} já estavam lá.` : ''}`, true);
+  const emCasa = somarIngredientes().length - ingredientes.length;
+  avisar(`${novos.length} ingrediente(s) enviados para a Lista.${pulados ? ` ${pulados} já estavam lá.` : ''}${emCasa ? ` ${emCasa} vocês já têm em casa.` : ''}`, true);
 }
 
 // ---------- tela principal ----------
@@ -225,6 +226,7 @@ function desenhar() {
         return `<li data-item="${s.id}">
           <button class="nome-receita" data-ver="${r.id}">${esc(r.nome)}<span>${fmtQtd(r.marmitas * Number(s.vezes), 'un')} marmitas</span></button>
           <div class="passo"><button data-vezes="-0.5" aria-label="Menos">−</button><span>${String(Number(s.vezes)).replace('.', ',')}×</span><button data-vezes="0.5" aria-label="Mais">+</button></div>
+          <button class="botao secundario pequeno" data-fiz title="Tira os ingredientes da despensa e guarda as marmitas no freezer">Fiz ✓</button>
         </li>`;
       }).join('')}</ul>
       <button class="botao" id="enviar-lista">Enviar ${ingredientes.length} ingredientes para a Lista</button>`
@@ -257,6 +259,19 @@ function desenhar() {
   corpo.querySelectorAll('[data-ver]').forEach((b) => { b.onclick = () => telaReceita(b.dataset.ver); });
   corpo.querySelectorAll('[data-add]').forEach((b) => { b.onclick = () => adicionarNaSemana(b.dataset.add); });
   corpo.querySelectorAll('[data-vezes]').forEach((b) => { b.onclick = () => mudarVezes(b.closest('[data-item]').dataset.item, Number(b.dataset.vezes)); });
+  corpo.querySelectorAll('[data-fiz]').forEach((b) => {
+    b.onclick = async () => {
+      const item = semana.find((s) => s.id === b.closest('[data-item]').dataset.item);
+      const r = receitas.find((x) => x.id === item.receita_id);
+      if (!confirm(`Fizeram "${r.nome}"? Os ingredientes saem da despensa e ${Math.round(r.marmitas * item.vezes)} marmitas vão para o freezer.`)) return;
+      b.disabled = true;
+      try {
+        const n = await ctx.registrarPreparo(r, Number(item.vezes));
+        await tirarDaSemana(item.id);
+        avisar(`${n} marmitas guardadas no freezer (aba Despensa).`, true);
+      } catch (e) { avisar('Não foi possível registrar: ' + e.message); b.disabled = false; }
+    };
+  });
   corpo.querySelectorAll('[data-tag]').forEach((b) => { b.onclick = () => { filtro.tag = b.dataset.tag; desenhar(); }; });
   const busca = $('#busca-receita');
   busca.oninput = () => {

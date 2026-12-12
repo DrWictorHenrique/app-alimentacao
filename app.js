@@ -1,7 +1,8 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
-import { configurarImportacao, telaLerNota, telaImportarEncarte, buscarOfertas } from './importar.js?v=7';
-import { configurarCardapio, telaCardapio } from './cardapio.js?v=1';
+import { configurarImportacao, telaLerNota, telaImportarEncarte, buscarOfertas } from './importar.js?v=8';
+import { configurarDespensa, telaDespensa, darEntrada, faltaComprar, registrarPreparo } from './despensa.js?v=1';
+import { configurarCardapio, telaCardapio } from './cardapio.js?v=2';
 import { configurarLista, telaLista } from './lista.js?v=14';
 import { configurarOfertas, telaOfertas } from './ofertas.js?v=11';
 
@@ -166,7 +167,7 @@ function telaPrincipal() {
   app.querySelectorAll('nav.abas button').forEach((b) => {
     b.onclick = () => { estado.aba = b.dataset.aba; guardar('aba', estado.aba); telaPrincipal(); };
   });
-  const telas = { cardapio: telaCardapio, despensa: telaEmBreve, lista: telaLista, ofertas: telaOfertas, precos: telaPrecos, consulta: telaConsulta };
+  const telas = { cardapio: telaCardapio, despensa: telaDespensa, lista: telaLista, ofertas: telaOfertas, precos: telaPrecos, consulta: telaConsulta };
   telas[estado.aba]();
 }
 
@@ -493,9 +494,10 @@ async function cartaoOfertasPorNome(nome, produto) {
 
 configurarImportacao({
   sb, estado, esc, brl, numero, topo, ligarSair, telaPrecos, acharProduto, carregarProdutos, carregarMercados,
-  normalizar, titulo, nomeProduto, irParaOfertas: () => { estado.aba = 'ofertas'; guardar('aba', 'ofertas'); telaPrincipal(); },
+  normalizar, titulo, nomeProduto, darEntrada, irParaOfertas: () => { estado.aba = 'ofertas'; guardar('aba', 'ofertas'); telaPrincipal(); },
 });
-configurarCardapio({ sb, estado, esc, brl, topo, ligarSair, normalizar, titulo });
+configurarDespensa({ sb, estado, esc, topo, ligarSair, normalizar, titulo });
+configurarCardapio({ sb, estado, esc, brl, topo, ligarSair, normalizar, titulo, faltaComprar, registrarPreparo });
 configurarLista({ sb, estado, esc, brl, topo, ligarSair, normalizar, titulo, dataBR, irParaOfertas: () => { estado.aba = 'ofertas'; guardar('aba', 'ofertas'); telaPrincipal(); } });
 configurarOfertas({ sb, estado, esc, brl, topo, ligarSair, normalizar, titulo, nomeMercado, dataBR, buscarOfertas, telaImportarEncarte });
 

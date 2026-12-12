@@ -448,6 +448,10 @@ async function salvarNota() {
     if (precos.length) {
       const r = await sb.from('preco').insert(precos);
       if (r.error) throw r.error;
+      // Entrada na despensa (se falhar, a nota continua salva)
+      try {
+        await ctx.darEntrada(precos.map((pr) => ({ produto: estado.produtos.find((p) => p.id === pr.produto_id), conteudo: pr.conteudo })).filter((l) => l.produto));
+      } catch (e) { console.error('Despensa:', e); }
     }
     await Promise.all([carregarProdutos(), carregarMercados()]);
 
