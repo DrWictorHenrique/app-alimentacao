@@ -1,6 +1,6 @@
 // Aba Lista: lista de compras da casa, com as ofertas válidas de cada item.
 
-import { ofertasAtuais, logoDaRede, recortar, pesquisarOfertas, categoriaPorTexto, ICONE_CATEGORIA } from './ofertas.js?v=10';
+import { ofertasAtuais, logoDaRede, recortar, pesquisarOfertas, categoriaPorTexto, ICONE_CATEGORIA } from './ofertas.js?v=11';
 
 let ctx;
 export function configurarLista(c) { ctx = c; }
@@ -47,7 +47,7 @@ const ACOUGUE = ['carne', 'carnes', 'boi', 'bovina', 'bovino', 'frango', 'galinh
 
 // "2 kg carne" -> { qtd: '2 kg', nome: 'carne' }
 const UNIDADES = 'kg|g|gr|l|lt|ml|un|und|unid|pct|pacote|pacotes|cx|caixa|caixas|dz|duzia|lata|latas|garrafa|garrafas|pc|bandeja|bandejas|maco|macos|rolo|rolos|fardo|fardos';
-function separarQuantidade(texto) {
+export function separarQuantidade(texto) {
   const m = String(texto).trim().match(new RegExp(`^(\\d+(?:[.,]\\d+)?|meio|meia)\\s*(${UNIDADES})?\\.?\\s+(?:de\\s+)?(.+)$`, 'i'));
   if (!m) return { qtd: null, nome: texto };
   return { qtd: `${m[1]}${m[2] ? ' ' + m[2].toLowerCase() : ''}`, nome: m[3] };
@@ -75,12 +75,12 @@ async function mudarSecao(id, secao) {
 const singular = (w) => (w.length > 4 && w.endsWith('s') ? w.slice(0, -1) : w);
 
 // Ofertas que combinam com o texto do item, as melhores primeiro
-function ofertasDoItem(texto) {
+export function ofertasDoItem(texto, base = ofertas) {
   const palavras = ctx.normalizar(separarQuantidade(texto).nome).split(' ').filter((w) => w.length > 1 && !['de', 'da', 'do', 'kg', 'un', 'pct'].includes(w) && !/^\d/.test(w));
   if (!palavras.length) return [];
   const frase = palavras.map(singular).join(' ');
   const ampla = AMPLAS[frase] ?? AMPLAS[palavras.join(' ')];
-  const achadas = ofertas.filter((o) => {
+  const achadas = base.filter((o) => {
     const alvo = ctx.normalizar(`${o.texto_original} ${o.marca ?? ''}`);
     if (ampla) {
       if (ampla.categoria) return o.categoria === ampla.categoria;

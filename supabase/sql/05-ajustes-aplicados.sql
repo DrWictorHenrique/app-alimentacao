@@ -117,3 +117,26 @@ grant select, insert, update, delete on public.lista_item to authenticated;
 alter publication supabase_realtime add table public.lista_item;
 alter table public.lista_item add column if not exists secao text
   check (secao is null or secao in ('hortifruti', 'padaria', 'carnes', 'frios e laticínios', 'mercearia', 'congelados', 'bebidas', 'bebidas alcoólicas', 'higiene', 'limpeza', 'utilidades', 'outros'));
+
+-- Receitas e cardápio da semana (12 receitas-base inseridas com origem = 'base')
+create table if not exists public.receita (
+  id uuid primary key default gen_random_uuid(),
+  casa_id uuid not null references public.casa(id) on delete cascade,
+  nome text not null check (length(trim(nome)) between 1 and 120),
+  marmitas smallint not null default 6 check (marmitas between 1 and 60),
+  ingredientes jsonb not null default '[]'::jsonb check (jsonb_typeof(ingredientes) = 'array'),
+  modo_preparo text check (length(modo_preparo) <= 8000),
+  tags text[] not null default '{}',
+  origem text not null default 'manual' check (origem in ('base', 'manual', 'ia')),
+  criado_em timestamptz not null default now()
+);
+create table if not exists public.cardapio_item (
+  id uuid primary key default gen_random_uuid(),
+  casa_id uuid not null references public.casa(id) on delete cascade,
+  semana date not null,
+  receita_id uuid not null references public.receita(id) on delete cascade,
+  vezes numeric(4,2) not null default 1 check (vezes > 0 and vezes <= 10),
+  criado_em timestamptz not null default now(),
+  unique (casa_id, semana, receita_id)
+);
+-- RLS "membros da casa", grants só para authenticated e Realtime ligados nas duas tabelas.
