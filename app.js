@@ -1,6 +1,7 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { configurarImportacao, telaLerNota, telaImportarEncarte, buscarOfertas } from './importar.js?v=8';
+import { configurarGastos, telaGastos, resumoDoMes } from './gastos.js?v=1';
 import { configurarDespensa, telaDespensa, darEntrada, faltaComprar, registrarPreparo } from './despensa.js?v=2';
 import { configurarCardapio, telaCardapio } from './cardapio.js?v=2';
 import { configurarLista, telaLista } from './lista.js?v=14';
@@ -197,6 +198,7 @@ async function telaPrecos() {
   const opcoesMercados = estado.mercados.map((m) => `<option value="${m.id}">${esc(m.rede)} · ${esc(m.unidade)}</option>`).join('');
   $('#conteudo').innerHTML = `${topo('Registre o preço que vocês pagaram', 'Preços')}
     <button class="botao" id="ir-nota">Ler nota fiscal</button>
+    <button class="cartao cartao-gastos" id="ir-gastos"><span>📊 Gastos do mês</span><b id="gasto-mes">…</b><span class="seta">›</span></button>
     <form class="cartao" id="form-preco" autocomplete="off">
       <div class="duas">
         <label>Produto<input name="produto" list="lista-produtos" placeholder="Ex.: cerveja" required></label>
@@ -225,6 +227,8 @@ async function telaPrecos() {
     <section class="cartao"><h2>Últimos registros</h2><ul class="lista" id="ultimos"><li class="aviso">Carregando…</li></ul></section>`;
   ligarSair();
   $('#ir-nota').onclick = telaLerNota;
+  $('#ir-gastos').onclick = telaGastos;
+  resumoDoMes().then((r) => { const e = $('#gasto-mes'); if (e) e.textContent = brl(r.total); }).catch(() => {});
 
   const f = $('#form-preco');
   const baseAtual = () => acharProduto(f.produto.value, f.marca.value)?.unidade_base
@@ -496,6 +500,7 @@ configurarImportacao({
   sb, estado, esc, brl, numero, topo, ligarSair, telaPrecos, acharProduto, carregarProdutos, carregarMercados,
   normalizar, titulo, nomeProduto, darEntrada, irParaOfertas: () => { estado.aba = 'ofertas'; guardar('aba', 'ofertas'); telaPrincipal(); },
 });
+configurarGastos({ sb, estado, esc, brl, topo, ligarSair, titulo, dataBR, nomeProduto, telaPrecos });
 configurarDespensa({ sb, estado, esc, topo, ligarSair, normalizar, titulo });
 configurarCardapio({ sb, estado, esc, brl, topo, ligarSair, normalizar, titulo, faltaComprar, registrarPreparo });
 configurarLista({ sb, estado, esc, brl, topo, ligarSair, normalizar, titulo, dataBR, irParaOfertas: () => { estado.aba = 'ofertas'; guardar('aba', 'ofertas'); telaPrincipal(); } });
