@@ -1,7 +1,7 @@
 // Gastos: quanto a casa gastou por mês, por mercado e por categoria, a partir das notas fiscais,
 // e quanto economizou (descontos no caixa e preços abaixo do mais caro já visto).
 
-import { logoDaRede, ICONE_CATEGORIA } from './ofertas.js?v=11';
+import { logoDaRede, ICONE_CATEGORIA } from './ofertas.js?v=12';
 
 let ctx;
 export function configurarGastos(c) { ctx = c; }

@@ -1,6 +1,6 @@
 // Aba Lista: lista de compras da casa, com as ofertas válidas de cada item.
 
-import { ofertasAtuais, logoDaRede, recortar, pesquisarOfertas, categoriaPorTexto, ICONE_CATEGORIA } from './ofertas.js?v=11';
+import { ofertasAtuais, logoDaRede, recortar, pesquisarOfertas, categoriaPorTexto, ICONE_CATEGORIA } from './ofertas.js?v=12';
 
 let ctx;
 export function configurarLista(c) { ctx = c; }

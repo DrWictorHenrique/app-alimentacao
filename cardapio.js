@@ -1,7 +1,7 @@
 // Aba Cardápio: receitas de marmita, o plano da semana e o envio dos ingredientes para a Lista.
 
-import { ofertasAtuais } from './ofertas.js?v=11';
-import { ofertasDoItem, separarQuantidade } from './lista.js?v=14';
+import { ofertasAtuais } from './ofertas.js?v=12';
+import { ofertasDoItem, separarQuantidade } from './lista.js?v=15';
 
 let ctx;
 export function configurarCardapio(c) { ctx = c; }

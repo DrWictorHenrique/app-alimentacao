@@ -119,7 +119,15 @@ async function carregar() {
   const ultimos = rUl.data ?? [];
 
   const ocultas = lerOcultas();
-  const ofertas = rOf.data.filter((o) => !ocultas.has(o.id)).map((o) => {
+  // O mesmo encarte pode ter entrado duas vezes (manual e pela busca): fica uma oferta só, a com foto
+  const vistas = new Map();
+  for (const o of rOf.data) {
+    if (ocultas.has(o.id)) continue;
+    const k = [o.rede, ctx.normalizar(o.texto_original), ctx.normalizar(o.marca), Number(o.preco), o.preco_por].join('|');
+    const atual = vistas.get(k);
+    if (!atual || (!atual.caixa && o.caixa)) vistas.set(k, o);
+  }
+  const ofertas = [...vistas.values()].map((o) => {
     const { categoria, icone } = classificar(o);
     const pb = precoBase(o);
     const produto = produtoDaOferta(o);

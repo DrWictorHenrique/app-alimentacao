@@ -209,9 +209,11 @@ async function processarLink(texto) {
 
 // Tenta adivinhar a rede e o bairro pela razão social e pelo endereço da nota
 function adivinharLoja(nota) {
-  const redes = ['Muffato', 'Condor', 'Carrefour', 'Assaí', 'Festval', 'Angeloni', 'Atacadão', 'Big', 'Mercadorama', 'Nacional'];
-  const nome = (nota.emitente ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-  const rede = redes.find((r) => nome.includes(r.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''))) ?? nota.emitente ?? 'Mercado';
+  // Razão social -> rede (Sendas é o Assaí; Irmãos Muffato; Condor Super Center…)
+  const redes = [['muffato', 'Muffato'], ['condor', 'Condor'], ['carrefour', 'Carrefour'], ['sendas', 'Assaí Atacadista'], ['assai', 'Assaí Atacadista'],
+    ['festval', 'Festval'], ['angeloni', 'Angeloni'], ['atacadao', 'Atacadão'], ['big', 'Big'], ['mercadorama', 'Mercadorama'], ['nacional', 'Nacional']];
+  const nome = (nota.emitente ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const rede = redes.find(([k]) => nome.includes(k))?.[1] ?? nota.emitente ?? 'Mercado';
   const partes = (nota.endereco ?? '').split(',').map((p) => p.trim()).filter(Boolean);
   const bairro = partes.length >= 3 ? partes[partes.length - 3] : '';
   return { rede, unidade: bairro };
@@ -232,8 +234,12 @@ function telaConferirNota(d) {
   }
 
   const palpite = adivinharLoja(d.nota);
+  // Sem CNPJ cadastrado: sugere a loja já cadastrada da mesma rede (pelo endereço, se der), em vez de criar outra
+  const norm = (t) => ctx.normalizar(t);
+  const mesmaRede = estado.mercados.filter((m) => norm(m.rede) === norm(palpite.rede));
+  const sugerida = d.mercado ?? mesmaRede.find((m) => m.endereco && norm(d.nota.endereco ?? '').includes(norm(m.endereco).split(',')[0].replace(/^(av|r|rua|avenida)\.? /, ''))) ?? mesmaRede[0] ?? null;
   const opcoesLoja = estado.mercados.map((m) =>
-    `<option value="${m.id}" ${d.mercado?.id === m.id ? 'selected' : ''}>${esc(m.rede)} · ${esc(m.unidade)}</option>`).join('');
+    `<option value="${m.id}" ${sugerida?.id === m.id ? 'selected' : ''}>${esc(m.rede)} · ${esc(m.unidade)}</option>`).join('');
 
   const itensHtml = d.itens.map((item, i) => {
     const s = item.sugestao ?? {};
@@ -270,8 +276,9 @@ function telaConferirNota(d) {
         <div><h2>Data</h2><p class="nome">${dataCurta(d.nota.emissao)}</p></div>
         <div><h2>Total pago</h2><p class="nome">${brl(d.nota.valor_pago ?? 0)}</p></div>
       </div>
-      <label>Loja<select id="loja">${opcoesLoja}<option value="nova" ${d.mercado ? '' : 'selected'}>Nova loja…</option></select></label>
-      <div class="duas" id="nova-loja" ${d.mercado ? 'hidden' : ''}>
+      <label>Loja<select id="loja">${opcoesLoja}<option value="nova" ${sugerida ? '' : 'selected'}>Nova loja…</option></select></label>
+      ${!d.mercado && sugerida ? '<p class="aviso">Loja sugerida pela rede: confira se é esta mesma.</p>' : ''}
+      <div class="duas" id="nova-loja" ${sugerida ? 'hidden' : ''}>
         <label>Rede<input id="nova-rede" value="${esc(palpite.rede)}"></label>
         <label>Unidade (bairro)<input id="nova-unidade" value="${esc(palpite.unidade)}"></label>
       </div>
